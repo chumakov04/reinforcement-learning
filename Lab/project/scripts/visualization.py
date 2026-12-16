@@ -3,9 +3,8 @@ Drawing the robots' paths for one episode
 A rollout plays one episode with a fixed policy, plot_paths draws both robots' paths on the grid.
 """
 import numpy as np
-import matplotlib.pyplot as plt
 import json
-from environment import MOVES
+from project.scripts.environment import MOVES
 
 # colour of robot 1 and robot 2
 ROBOT_COLORS = ("tab:blue", "tab:orange")

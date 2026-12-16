@@ -14,7 +14,7 @@ DOOR = (3, 3)
 # fixed dock of robot 1 and robot 2 in room A
 START = ((7, 0), (7, 1))
 
-# actions of one robot (Lab01 order + WAIT)
+# actions of one robot
 UP = 0
 RIGHT = 1
 DOWN = 2
@@ -211,7 +211,7 @@ def clean_dirt(dirt_cells, dirt, positions):
             new_dirt.append(0)
         else:
             new_dirt.append(dirt[i])
-    # tuple, so the state can be a key of the Q dictionary (Lab04)
+    # tuple, so the state can be a key of the Q dictionary
     new_dirt = tuple(new_dirt)
     # a cell that was already clean is not counted again
     n_cleaned = sum(dirt) - sum(new_dirt)
@@ -282,7 +282,7 @@ class CleaningEnv:
         self.walls = create_walls()
         self.dirt_cells = draw_dirt_cells(self.walls, n_per_room, seed)
         self.dirt_configs = create_dirt_configs(len(self.dirt_cells))
-        # 5 actions per robot -> 5 * 5 = 25 joint actions, Lab04 needs env.nA
+        # 5 actions per robot -> 5 * 5 = 25 joint actions
         self.nA = len(MOVES) * len(MOVES)
         self.max_steps = max_steps
 

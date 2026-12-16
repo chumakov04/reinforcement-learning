@@ -85,7 +85,7 @@ def step_towards(walls, pos, distances):
         distances: BFS distance map of the target.
 
     Returns:
-        action: First action in Lab01 order (UP, RIGHT, DOWN, LEFT) that lowers the distance by 1,
+        action: First action (UP, RIGHT, DOWN, LEFT) that lowers the distance by 1,
             WAIT if no neighbour is closer.
     """
     for action in DIRECTIONS:
