@@ -1,0 +1,401 @@
+<!-- developed with Claude Opus 5.5 -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cleaning robots replay</title>
+<meta name="claude:search" content="Side-by-side replay of two cleaning robots on an 8x8 grid apartment, learned Q-learning policy on the left and a nearest-dirt rule on the right. Play, pause, step or scrub through an episode, change speed and pick one of 63 dirt situations; robots glide cell to cell and dirt disappears when cleaned, with live step and move counters.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Spectral:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0d0e18);--ink:light-dark(#14110f,#ecebf2);--muted:light-dark(#6b6f7a,#9a9db0);--line:light-dark(#e3e5ea,#262838);--floor:light-dark(#f6f7f9,#161827);--wall:light-dark(#8a8d94,#5a5e70);--accent:light-dark(#1d2bd8,#7d87ff);--dirt:#8b4513}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1000px;margin:0 auto;padding:24px 16px 40px}
+h1{font:500 36px/1.05 Spectral,Georgia,serif;margin:0 0 6px}
+.lead{color:var(--muted);margin:0 0 18px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+button,select{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button.play{background:var(--accent);border-color:var(--accent);color:#fff;min-width:110px;font-weight:600}
+button.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+select{max-width:100%}
+.timeline{display:flex;gap:12px;align-items:center;margin:6px 0 20px}
+.timeline input{flex:1;accent-color:var(--accent);height:44px}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:24px}
+.panel h2{font:500 24px/1.1 Spectral,Georgia,serif;margin:0 0 4px}
+.status{color:var(--muted);font-size:14px;margin:0 0 10px;min-height:21px}
+.grid{position:relative;border:2px solid var(--wall);border-radius:4px;background:var(--floor)}
+.cell{position:absolute;border:1px solid var(--line)}
+.cell.wall{background:var(--wall);border-color:var(--wall)}
+.dirt{position:absolute;background:var(--dirt);opacity:.55;border-radius:3px;transition:opacity var(--step-ms) linear}
+.dirt.clean{opacity:0}
+.trail{position:absolute;inset:0;pointer-events:none}
+.robot{position:absolute;left:0;top:0;border-radius:50%;border:2px solid #000;color:#fff;font-weight:600;font-size:14px;display:grid;place-items:center;transition:transform var(--step-ms) linear}
+.numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.numbers b{display:block;font-size:26px;line-height:1.1}
+.numbers span{font-size:13px;color:var(--muted)}
+.bars{margin-top:12px;font-size:13px;color:var(--muted)}
+.bar{display:grid;grid-template-columns:52px 1fr 34px;gap:8px;align-items:center;margin:4px 0}
+.bar div{height:10px;border-radius:5px;background:var(--line)}
+.bar i{display:block;height:100%;border-radius:5px;background:var(--ink)}
+.hint{color:var(--muted);font-size:13px;margin-top:24px}
+@media (prefers-reduced-motion:reduce){.robot,.dirt{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Cleaning robots replay</h1>
+<p class="lead">Left: greedy Q-learning. Right: nearest-dirt rule. Both start at the dock with the same dirt.</p>
+<div id="root">Loading the replay ...</div>
+<p class="hint">Keys: space = play or pause, left and right arrows = one step. The data comes from save_replay() in visualization.py.</p>
+</main>
+
+<!-- data written by save_replay() in visualization.py, defines REPLAY -->
+<script src="replay_data.js"></script>
+<!-- React 18, and Babel which turns the JSX below into plain JavaScript inside the browser -->
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.17/babel.min.js"></script>
+
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+// size of one grid cell in pixels
+const CELL = 42;
+// colour of robot 1 and robot 2, same as ROBOT_COLORS ("tab:blue", "tab:orange") in visualization.py
+const ROBOT_COLORS = ["#1f77b4", "#ff7f0e"];
+// small sideways shift of each path, same as PATH_SHIFTS in visualization.py
+const PATH_SHIFTS = [-0.12, 0.12];
+// actions in the order of environment.py: UP, RIGHT, DOWN, LEFT, WAIT
+const ACTION_NAMES = ["↑", "→", "↓", "←", "wait"];
+const WAIT = 4;
+// milliseconds per step at speed 1x
+const BASE_MS = 600;
+const SPEEDS = [0.5, 1, 2, 4];
+// three situations from the notebook: room B only, all dirt, Q-learning one step slower
+const PRESETS = [
+  { label: "Room B only", dirt: "000101" },
+  { label: "All dirt", dirt: "111111" },
+  { label: "Q one step slower", dirt: "110000" },
+];
+
+
+// cell (row, col) -> pixel position of its top left corner
+function toPixels(cell) {
+  const row = cell[0];
+  const col = cell[1];
+  return { x: col * CELL, y: row * CELL };
+}
+
+
+// state at time step t, after its last step an episode stays on its final state
+function getState(episode, t) {
+  const last = episode.states.length - 1;
+  return episode.states[Math.min(t, last)];
+}
+
+
+// robot moves up to time step t = actions that are not WAIT, like info["moves"] in environment.py
+function countMoves(episode, t) {
+  let moves = 0;
+  for (let i = 0; i < t && i < episode.actions.length; i++) {
+    if (episode.actions[i][0] !== WAIT) {
+      moves += 1;
+    }
+    if (episode.actions[i][1] !== WAIT) {
+      moves += 1;
+    }
+  }
+  return moves;
+}
+
+
+// number of dirt cells that are still dirty
+function countDirt(dirt) {
+  let total = 0;
+  for (let i = 0; i < dirt.length; i++) {
+    total += dirt[i];
+  }
+  return total;
+}
+
+
+// dirt tuple (1, 1, 0, 0, 0, 0) -> text "110000"
+function dirtKey(dirt) {
+  return dirt.join("");
+}
+
+
+// text for the situation menu, e.g. "A 110 | B 000 · Q 9 steps / 11 moves · rule 8 / 16"
+function situationLabel(item) {
+  const key = dirtKey(item.dirt);
+  const q = item.q_learning;
+  const b = item.baseline;
+  const qSteps = q.states.length - 1;
+  const bSteps = b.states.length - 1;
+  const qMoves = countMoves(q, qSteps);
+  const bMoves = countMoves(b, bSteps);
+  return "A " + key.slice(0, 3) + " | B " + key.slice(3) +
+    " · Q " + qSteps + " steps / " + qMoves + " moves · rule " + bSteps + " / " + bMoves;
+}
+
+
+function Grid({ episode, t }) {
+  const walls = REPLAY.walls;
+  const nRows = walls.length;
+  const nCols = walls[0].length;
+  const state = getState(episode, t);
+  const dirtNow = state[2];
+  const dirtStart = episode.states[0][2];
+
+  // floor and wall cells
+  const cells = [];
+  for (let row = 0; row < nRows; row++) {
+    for (let col = 0; col < nCols; col++) {
+      const p = toPixels([row, col]);
+      cells.push(
+        <div key={row + "-" + col} className={walls[row][col] ? "cell wall" : "cell"}
+          style={{ left: p.x, top: p.y, width: CELL, height: CELL }} />
+      );
+    }
+  }
+
+  // dirt of the start state, it fades out when a robot cleans it
+  const dirtSquares = [];
+  for (let i = 0; i < REPLAY.dirt_cells.length; i++) {
+    if (dirtStart[i] === 1) {
+      const p = toPixels(REPLAY.dirt_cells[i]);
+      const pad = CELL * 0.18;
+      dirtSquares.push(
+        <div key={"dirt" + i} className={dirtNow[i] === 1 ? "dirt" : "dirt clean"}
+          style={{ left: p.x + pad, top: p.y + pad, width: CELL - 2 * pad, height: CELL - 2 * pad }} />
+      );
+    }
+  }
+
+  // path of each robot up to time step t, drawn through the cell centres
+  const trails = [];
+  const robots = [];
+  for (let robot = 0; robot < 2; robot++) {
+    let points = "";
+    for (let i = 0; i <= Math.min(t, episode.states.length - 1); i++) {
+      // episode.states[i][0] is pos1, episode.states[i][1] is pos2
+      const cell = episode.states[i][robot];
+      const x = (cell[1] + 0.5 + PATH_SHIFTS[robot]) * CELL;
+      const y = (cell[0] + 0.5 + PATH_SHIFTS[robot]) * CELL;
+      points += x + "," + y + " ";
+    }
+    trails.push(
+      <polyline key={"trail" + robot} points={points} fill="none"
+        stroke={ROBOT_COLORS[robot]} strokeWidth="3" strokeOpacity="0.45" strokeLinejoin="round" />
+    );
+
+    // the robot moves with a CSS transition, so it glides from cell to cell
+    const size = CELL * 0.62;
+    const p = toPixels(state[robot]);
+    const offset = (CELL - size) / 2;
+    robots.push(
+      <div key={"robot" + robot} className="robot"
+        style={{
+          width: size, height: size, background: ROBOT_COLORS[robot],
+          transform: "translate(" + (p.x + offset) + "px, " + (p.y + offset) + "px)",
+        }}>
+        {robot + 1}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid" style={{ width: nCols * CELL + 4, height: nRows * CELL + 4 }}>
+      {cells}
+      {dirtSquares}
+      <svg className="trail" width={nCols * CELL} height={nRows * CELL}>{trails}</svg>
+      {robots}
+    </div>
+  );
+}
+
+
+function Panel({ title, episode, t, maxSteps, maxMoves }) {
+  const steps = episode.states.length - 1;
+  const shownT = Math.min(t, steps);
+  const moves = countMoves(episode, shownT);
+  const dirtLeft = countDirt(getState(episode, t)[2]);
+
+  // what happens right now: the actions that lead to the state at time step t
+  let status = "at the dock, ready to start";
+  if (t > steps) {
+    status = episode.success ? "✅ all clean after " + steps + " steps" : "❌ stopped at the step cap";
+  } else if (t > 0) {
+    const pair = episode.actions[t - 1];
+    status = "step " + t + ": robot 1 " + ACTION_NAMES[pair[0]] + ", robot 2 " + ACTION_NAMES[pair[1]];
+  }
+  if (t === steps && t > 0) {
+    status += " ✅ done";
+  }
+
+  return (
+    <section className="panel">
+      <h2>{title}</h2>
+      <p className="status">{status}</p>
+      <Grid episode={episode} t={t} />
+      <div className="numbers">
+        <div><b>{shownT}</b><span>of {steps} steps</span></div>
+        <div><b>{moves}</b><span>robot moves</span></div>
+        <div><b>{dirtLeft}</b><span>dirt left</span></div>
+      </div>
+      <div className="bars">
+        <div className="bar">steps<div><i style={{ width: (100 * shownT / maxSteps) + "%" }} /></div>{shownT}</div>
+        <div className="bar">moves<div><i style={{ width: (100 * moves / maxMoves) + "%" }} /></div>{moves}</div>
+      </div>
+    </section>
+  );
+}
+
+
+function App() {
+  const episodes = REPLAY.episodes;
+  // start with all dirt, the last situation in env.dirt_configs
+  const [index, setIndex] = useState(episodes.length - 1);
+  const [t, setT] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+
+  const item = episodes[index];
+  const qSteps = item.q_learning.states.length - 1;
+  const bSteps = item.baseline.states.length - 1;
+  // the timeline runs until the slower policy is done
+  const lastT = Math.max(qSteps, bSteps);
+  // the same scale for both panels, so the bars can be compared
+  const maxMoves = Math.max(countMoves(item.q_learning, qSteps), countMoves(item.baseline, bSteps), 1);
+  const stepMs = BASE_MS / speed;
+
+  // one timer per step while playing, it stops at the end of the timeline
+  useEffect(function () {
+    if (!playing) {
+      return;
+    }
+    if (t >= lastT) {
+      setPlaying(false);
+      return;
+    }
+    const timer = setTimeout(function () { setT(t + 1); }, stepMs);
+    return function () { clearTimeout(timer); };
+  }, [playing, t, lastT, stepMs]);
+
+  // keyboard: space = play or pause, arrows = one step back or forward
+  useEffect(function () {
+    function onKey(event) {
+      if (event.target.tagName === "SELECT") {
+        return;
+      }
+      if (event.key === " ") {
+        event.preventDefault();
+        togglePlay();
+      } else if (event.key === "ArrowRight") {
+        stepBy(1);
+      } else if (event.key === "ArrowLeft") {
+        stepBy(-1);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return function () { window.removeEventListener("keydown", onKey); };
+  });
+
+  function togglePlay() {
+    // play again from the start when the timeline is at its end
+    if (!playing && t >= lastT) {
+      setT(0);
+    }
+    setPlaying(!playing);
+  }
+
+  function stepBy(delta) {
+    setPlaying(false);
+    setT(Math.min(Math.max(t + delta, 0), lastT));
+  }
+
+  function chooseSituation(newIndex) {
+    setIndex(newIndex);
+    setT(0);
+    setPlaying(false);
+  }
+
+  function choosePreset(dirt) {
+    for (let i = 0; i < episodes.length; i++) {
+      if (dirtKey(episodes[i].dirt) === dirt) {
+        chooseSituation(i);
+      }
+    }
+  }
+
+  // menu entries for all dirt situations
+  const options = [];
+  for (let i = 0; i < episodes.length; i++) {
+    options.push(<option key={i} value={i}>{situationLabel(episodes[i])}</option>);
+  }
+
+  const presetButtons = [];
+  for (let i = 0; i < PRESETS.length; i++) {
+    const preset = PRESETS[i];
+    const isOn = dirtKey(item.dirt) === preset.dirt;
+    presetButtons.push(
+      <button key={preset.dirt} className={isOn ? "on" : ""} onClick={function () { choosePreset(preset.dirt); }}>
+        {preset.label}
+      </button>
+    );
+  }
+
+  const speedButtons = [];
+  for (let i = 0; i < SPEEDS.length; i++) {
+    const value = SPEEDS[i];
+    speedButtons.push(
+      <button key={value} className={value === speed ? "on" : ""} onClick={function () { setSpeed(value); }}>
+        {value}x
+      </button>
+    );
+  }
+
+  return (
+    <div style={{ "--step-ms": (playing ? stepMs : 150) + "ms" }}>
+      <div className="controls">
+        {presetButtons}
+        <select value={index} aria-label="dirt situation"
+          onChange={function (event) { chooseSituation(Number(event.target.value)); }}>
+          {options}
+        </select>
+      </div>
+      <div className="controls">
+        <button className="play" onClick={togglePlay}>{playing ? "❚❚ Pause" : "▶ Play"}</button>
+        <button onClick={function () { stepBy(-1); }} aria-label="one step back">◀</button>
+        <button onClick={function () { stepBy(1); }} aria-label="one step forward">▶</button>
+        <button onClick={function () { chooseSituation(index); }}>↺ Restart</button>
+        {speedButtons}
+      </div>
+      <div className="timeline">
+        <span>t = {t}</span>
+        <input type="range" min="0" max={lastT} value={t} aria-label="time step"
+          onChange={function (event) { setPlaying(false); setT(Number(event.target.value)); }} />
+        <span>{lastT}</span>
+      </div>
+      <div className="panels">
+        <Panel title="Q-learning" episode={item.q_learning} t={t} maxSteps={lastT} maxMoves={maxMoves} />
+        <Panel title="Nearest-dirt rule" episode={item.baseline} t={t} maxSteps={lastT} maxMoves={maxMoves} />
+      </div>
+    </div>
+  );
+}
+
+
+const root = ReactDOM.createRoot(document.getElementById("root"));
+if (typeof REPLAY === "undefined") {
+  root.render(<p>replay_data.js was not found. Run save_replay() in the notebook first, then reload this page.</p>);
+} else {
+  root.render(<App />);
+}
+</script>
+</body>
+</html>
