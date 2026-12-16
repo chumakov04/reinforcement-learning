@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cleaning robots replay</title>
-<meta name="claude:search" content="Side-by-side replay of two cleaning robots on an 8x8 grid apartment, learned Q-learning policy on the left and a nearest-dirt rule on the right. Play, pause, step or scrub through an episode, change speed and pick one of 63 dirt situations; robots glide cell to cell and dirt disappears when cleaned, with live step and move counters.">
+<meta name="claude:search" content="Side-by-side replay of two cleaning robots on an 8x8 grid apartment, learned Q-learning policy on the left and a nearest-dirt rule on the right. Play, pause, step or scrub through an episode, change speed and pick one of 63 dirt situations; robots glide cell to cell and dirt disappears when cleaned, with live step, move and cost counters.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Spectral:wght@500&display=swap" rel="stylesheet">
 <style>
@@ -34,7 +34,7 @@ select{max-width:100%}
 .dirt.clean{opacity:0}
 .trail{position:absolute;inset:0;pointer-events:none}
 .robot{position:absolute;left:0;top:0;border-radius:50%;border:2px solid #000;color:#fff;font-weight:600;font-size:14px;display:grid;place-items:center;transition:transform var(--step-ms) linear}
-.numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}
 .numbers b{display:block;font-size:26px;line-height:1.1}
 .numbers span{font-size:13px;color:var(--muted)}
 .bars{margin-top:12px;font-size:13px;color:var(--muted)}
@@ -50,7 +50,7 @@ select{max-width:100%}
 <h1>Cleaning robots replay</h1>
 <p class="lead">Left: greedy Q-learning. Right: nearest-dirt rule. Both start at the dock with the same dirt.</p>
 <div id="root">Loading the replay ...</div>
-<p class="hint">Keys: space = play or pause, left and right arrows = one step. The data comes from save_replay() in visualization.py.</p>
+<p class="hint">Cost = steps + moves + 5 × collisions, the part of the return that Q-learning minimises (G = 10·k − cost). Keys: space = play or pause, left and right arrows = one step. The data comes from save_replay() in visualization.py.</p>
 </main>
 
 <!-- data written by save_replay() in visualization.py, defines REPLAY -->
@@ -72,6 +72,10 @@ const PATH_SHIFTS = [-0.12, 0.12];
 // actions in the order of environment.py: UP, RIGHT, DOWN, LEFT, WAIT
 const ACTION_NAMES = ["↑", "→", "↓", "←", "wait"];
 const WAIT = 4;
+// cost weights, same as TIME_COST, MOVE_COST and COLLISION_COST in environment.py
+const TIME_COST = 1;
+const MOVE_COST = 1;
+const COLLISION_COST = 5;
 // milliseconds per step at speed 1x
 const BASE_MS = 600;
 const SPEEDS = [0.5, 1, 2, 4];
@@ -79,7 +83,7 @@ const SPEEDS = [0.5, 1, 2, 4];
 const PRESETS = [
   { label: "Room B only", dirt: "000101" },
   { label: "All dirt", dirt: "111111" },
-  { label: "Q one step slower", dirt: "110000" },
+  { label: "Q slower but cheaper", dirt: "110000" },
 ];
 
 
@@ -113,6 +117,26 @@ function countMoves(episode, t) {
 }
 
 
+// collisions up to time step t, like info["collision"] in environment.py
+function countCollisions(episode, t) {
+  // replay data written before collisions were recorded has no list, count 0 then
+  if (episode.collisions === undefined) {
+    return 0;
+  }
+  let collisions = 0;
+  for (let i = 0; i < t && i < episode.collisions.length; i++) {
+    collisions += episode.collisions[i];
+  }
+  return collisions;
+}
+
+
+// cost up to time step t: steps + moves + 5 * collisions, like calc_cost() in environment.py
+function countCost(episode, t) {
+  return TIME_COST * t + MOVE_COST * countMoves(episode, t) + COLLISION_COST * countCollisions(episode, t);
+}
+
+
 // number of dirt cells that are still dirty
 function countDirt(dirt) {
   let total = 0;
@@ -129,7 +153,7 @@ function dirtKey(dirt) {
 }
 
 
-// text for the situation menu, e.g. "A 110 | B 000 · Q 9 steps / 11 moves · rule 8 / 16"
+// text for the situation menu, e.g. "A 110 | B 000 · Q 9 steps / 11 moves / cost 20 · rule 8 / 16 / 24"
 function situationLabel(item) {
   const key = dirtKey(item.dirt);
   const q = item.q_learning;
@@ -138,8 +162,11 @@ function situationLabel(item) {
   const bSteps = b.states.length - 1;
   const qMoves = countMoves(q, qSteps);
   const bMoves = countMoves(b, bSteps);
+  const qCost = countCost(q, qSteps);
+  const bCost = countCost(b, bSteps);
   return "A " + key.slice(0, 3) + " | B " + key.slice(3) +
-    " · Q " + qSteps + " steps / " + qMoves + " moves · rule " + bSteps + " / " + bMoves;
+    " · Q " + qSteps + " steps / " + qMoves + " moves / cost " + qCost +
+    " · rule " + bSteps + " / " + bMoves + " / " + bCost;
 }
 
 
@@ -219,10 +246,11 @@ function Grid({ episode, t }) {
 }
 
 
-function Panel({ title, episode, t, maxSteps, maxMoves }) {
+function Panel({ title, episode, t, maxSteps, maxMoves, maxCost }) {
   const steps = episode.states.length - 1;
   const shownT = Math.min(t, steps);
   const moves = countMoves(episode, shownT);
+  const cost = countCost(episode, shownT);
   const dirtLeft = countDirt(getState(episode, t)[2]);
 
   // what happens right now: the actions that lead to the state at time step t
@@ -245,11 +273,13 @@ function Panel({ title, episode, t, maxSteps, maxMoves }) {
       <div className="numbers">
         <div><b>{shownT}</b><span>of {steps} steps</span></div>
         <div><b>{moves}</b><span>robot moves</span></div>
+        <div><b>{cost}</b><span>cost</span></div>
         <div><b>{dirtLeft}</b><span>dirt left</span></div>
       </div>
       <div className="bars">
         <div className="bar">steps<div><i style={{ width: (100 * shownT / maxSteps) + "%" }} /></div>{shownT}</div>
         <div className="bar">moves<div><i style={{ width: (100 * moves / maxMoves) + "%" }} /></div>{moves}</div>
+        <div className="bar">cost<div><i style={{ width: (100 * cost / maxCost) + "%" }} /></div>{cost}</div>
       </div>
     </section>
   );
@@ -271,6 +301,7 @@ function App() {
   const lastT = Math.max(qSteps, bSteps);
   // the same scale for both panels, so the bars can be compared
   const maxMoves = Math.max(countMoves(item.q_learning, qSteps), countMoves(item.baseline, bSteps), 1);
+  const maxCost = Math.max(countCost(item.q_learning, qSteps), countCost(item.baseline, bSteps), 1);
   const stepMs = BASE_MS / speed;
 
   // one timer per step while playing, it stops at the end of the timeline
@@ -382,8 +413,8 @@ function App() {
         <span>{lastT}</span>
       </div>
       <div className="panels">
-        <Panel title="Q-learning" episode={item.q_learning} t={t} maxSteps={lastT} maxMoves={maxMoves} />
-        <Panel title="Nearest-dirt rule" episode={item.baseline} t={t} maxSteps={lastT} maxMoves={maxMoves} />
+        <Panel title="Q-learning" episode={item.q_learning} t={t} maxSteps={lastT} maxMoves={maxMoves} maxCost={maxCost} />
+        <Panel title="Nearest-dirt rule" episode={item.baseline} t={t} maxSteps={lastT} maxMoves={maxMoves} maxCost={maxCost} />
       </div>
     </div>
   );

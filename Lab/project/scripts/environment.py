@@ -378,6 +378,20 @@ def evaluate(env, choose_action):
         results.append((info["success"], env.t, moves, collisions))
     return np.array(results)
 
+def calc_cost(res):
+    """
+    Cost of every episode, the part of the return that Q-learning minimises.
+
+    Args:
+        res: Results array from evaluate().
+
+    Returns:
+        cost: Array with one cost per dirt situation.
+    """
+    # columns of res: 0 success, 1 steps, 2 moves, 3 collisions
+    # G = 10*k - cost, and 10*k is fixed by the start situation
+    cost = TIME_COST * res[:, 1] + MOVE_COST * res[:, 2] + COLLISION_COST * res[:, 3]
+    return cost
 
 def summarize(res):
     """
@@ -395,5 +409,6 @@ def summarize(res):
         "steps": res[:, 1].mean(),
         "moves": res[:, 2].mean(),
         "collisions": res[:, 3].sum(),
+        "cost": calc_cost(res).mean(),
     }
     return summary
