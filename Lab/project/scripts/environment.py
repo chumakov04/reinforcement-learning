@@ -8,11 +8,13 @@ import numpy as np
 # 8x8 grid, cell = (row, col), row 0 is the top
 SHAPE = (8, 8)
 # inner wall in column 3: room A on the left, room B on the right
-WALL_COL = 3
+WALL_COLUMN = 3
 # the only opening in the inner wall
 DOOR = (3, 3)
 # fixed dock of robot 1 and robot 2 in room A
 START = ((7, 0), (7, 1))
+# furniture inside the rooms: sofa in room A, table and bed in room B
+FURNITURE = ((2, 0), (2, 1), (1, 4), (1, 5), (1, 6), (4, 5), (4, 6))
 
 # actions of one robot
 UP = 0
@@ -37,11 +39,25 @@ def create_walls():
     Returns:
         walls: Boolean array of shape SHAPE, True where a wall is.
     """
-
     walls = np.zeros(SHAPE, dtype = bool)
-    walls[:, WALL_COL] = True
+    walls[:, WALL_COLUMN] = True
     # open the door
     walls[DOOR] = False
+    return walls
+
+
+def add_furniture(walls):
+    """
+    Adds the furniture to the wall mask, robots cannot enter it like a wall.
+
+    Args:
+        walls: Boolean array of SHAPE, True where a wall is.
+
+    Returns:
+        walls: The same array, True also on every furniture cell.
+    """
+    for cell in FURNITURE:
+        walls[cell] = True
     return walls
 
 
@@ -78,10 +94,11 @@ def split_rooms(free_cells):
     room_a = []
     room_b = []
     for cell in free_cells:
-        row, col = cell
-        if col < WALL_COL:
+        # cell = (row, col), only the column decides the room
+        col = cell[1]
+        if col < WALL_COLUMN:
             room_a.append(cell)
-        elif col > WALL_COL:
+        elif col > WALL_COLUMN:
             room_b.append(cell)
     return room_a, room_b
 
@@ -111,9 +128,9 @@ def draw_dirt_cells(walls, n_per_room = 3, seed = 42):
     return tuple(dirt_cells)
 
 
-def render(walls, dirt_cells, state):
+def print_grid(walls, dirt_cells, state):
     """
-    Prints the grid: '#' wall, '.' free cell, '*' dirt, '1' and '2' robots.
+    Prints the grid: '#' wall, 'F' furniture, '.' free cell, '*' dirt, '1' and '2' robots.
 
     Args:
         walls: Boolean array of SHAPE, True where a wall is.
@@ -122,15 +139,17 @@ def render(walls, dirt_cells, state):
     """
     pos1, pos2, dirt = state
     # '#' where walls is True, '.' everywhere else
-    grid = np.where(walls, '#', '.')
+    grid = np.where(walls, "#", ".")
+    for cell in FURNITURE:
+        grid[cell] = "F"
     for i in range(len(dirt_cells)):
         # dirt[i] == 1 means dirt cell i is still dirty
         if dirt[i] == 1:
-            grid[dirt_cells[i]] = '*'
-    grid[pos1] = '1'
-    grid[pos2] = '2'
+            grid[dirt_cells[i]] = "*"
+    grid[pos1] = "1"
+    grid[pos2] = "2"
     for row in grid:
-        print(' '.join(row))
+        print(" ".join(row))
 
 
 def move_robot(walls, pos, a):
@@ -218,7 +237,7 @@ def clean_dirt(dirt_cells, dirt, positions):
     return new_dirt, n_cleaned
 
 
-def calc_reward(n_cleaned, n_moves, collision):
+def calculate_reward(n_cleaned, n_moves, collision):
     """
     Reward of one time step.
 
@@ -241,7 +260,7 @@ def calc_reward(n_cleaned, n_moves, collision):
     return reward
 
 
-def create_dirt_configs(n_cells):
+def create_dirt_situations(n_cells):
     """
     Lists all dirt situations: every 0/1 combination of the dirt cells except "all clean".
 
@@ -249,15 +268,15 @@ def create_dirt_configs(n_cells):
         n_cells: Number of dirt cells, 6 gives 2^6 - 1 = 63 situations.
 
     Returns:
-        dirt_configs: List of 0/1 tuples.
+        dirt_situations: List of 0/1 tuples.
     """
-    dirt_configs = []
+    dirt_situations = []
     # itertools.product([0, 1], repeat = 6) gives (0,0,0,0,0,0), (0,0,0,0,0,1), ...
     for dirt in itertools.product([0, 1], repeat = n_cells):
         # skip the situation without dirt, there is nothing to clean
         if sum(dirt) > 0:
-            dirt_configs.append(dirt)
-    return dirt_configs
+            dirt_situations.append(dirt)
+    return dirt_situations
 
 
 class CleaningEnv:
@@ -265,14 +284,14 @@ class CleaningEnv:
     Two cleaning robots in an apartment with two rooms, steered by one central agent.
     The 8x8 grid with all 6 dirt cells looks as follows:
     . * . # . . * .
-    . . . # . . . .
-    . . . # . . . .
+    . . . # F F F .
+    F F . # . . . .
     . . . . . . . .
-    . . * # . . . .
+    . . * # . F F .
     . * . # . . * .
     . . . # . * . .
     1 2 . # . . . .
-    1 and 2 are the robots at the dock, * is dirt, # is the wall with the door in row 3.
+    1 and 2 are the robots at the dock, * is dirt, F is furniture, # is the wall with the door in row 3.
     State: (pos1, pos2, dirt), dirt is a tuple of 0/1 flags for the 6 dirt cells.
     Action: joint action a = 5 * a1 + a2, so 25 actions (UP, RIGHT, DOWN, LEFT, WAIT per robot).
     An episode ends when all dirt is cleaned or after max_steps steps.
@@ -281,7 +300,9 @@ class CleaningEnv:
     def __init__(self, max_steps = 100, n_per_room = 3, seed = 42):
         self.walls = create_walls()
         self.dirt_cells = draw_dirt_cells(self.walls, n_per_room, seed)
-        self.dirt_configs = create_dirt_configs(len(self.dirt_cells))
+        # furniture is added after the dirt is drawn, so the 6 dirt cells stay the same
+        self.walls = add_furniture(self.walls)
+        self.dirt_situations = create_dirt_situations(len(self.dirt_cells))
         # 5 actions per robot -> 5 * 5 = 25 joint actions
         self.nA = len(MOVES) * len(MOVES)
         self.max_steps = max_steps
@@ -298,8 +319,8 @@ class CleaningEnv:
         """
         if dirt is None:
             # training: random dirt situation
-            i = np.random.randint(len(self.dirt_configs))
-            dirt = self.dirt_configs[i]
+            i = np.random.randint(len(self.dirt_situations))
+            dirt = self.dirt_situations[i]
         self.state = (START[0], START[1], tuple(dirt))
         # time step counter of the episode
         self.t = 0
@@ -330,7 +351,7 @@ class CleaningEnv:
             n_moves += 1
         if a2 != WAIT:
             n_moves += 1
-        reward = calc_reward(n_cleaned, n_moves, collision)
+        reward = calculate_reward(n_cleaned, n_moves, collision)
 
         self.state = (new1, new2, new_dirt)
         self.t += 1
@@ -348,9 +369,9 @@ class CleaningEnv:
 
     def render(self):
         """
-        Prints the current state, uses the render() helper function above.
+        Prints the current state, uses the print_grid() helper function above.
         """
-        render(self.walls, self.dirt_cells, self.state)
+        print_grid(self.walls, self.dirt_cells, self.state)
 
 
 def evaluate(env, choose_action):
@@ -365,7 +386,7 @@ def evaluate(env, choose_action):
         results: Array with one row per dirt situation: (success, steps, moves, collisions).
     """
     results = []
-    for dirt in env.dirt_configs:
+    for dirt in env.dirt_situations:
         state = env.reset(dirt = dirt)
         moves = 0
         collisions = 0
@@ -378,7 +399,8 @@ def evaluate(env, choose_action):
         results.append((info["success"], env.t, moves, collisions))
     return np.array(results)
 
-def calc_cost(res):
+
+def calculate_cost(res):
     """
     Cost of every episode, the part of the return that Q-learning minimises.
 
@@ -392,6 +414,7 @@ def calc_cost(res):
     # G = 10*k - cost, and 10*k is fixed by the start situation
     cost = TIME_COST * res[:, 1] + MOVE_COST * res[:, 2] + COLLISION_COST * res[:, 3]
     return cost
+
 
 def summarize(res):
     """
@@ -409,6 +432,6 @@ def summarize(res):
         "steps": res[:, 1].mean(),
         "moves": res[:, 2].mean(),
         "collisions": res[:, 3].sum(),
-        "cost": calc_cost(res).mean(),
+        "cost": calculate_cost(res).mean(),
     }
     return summary

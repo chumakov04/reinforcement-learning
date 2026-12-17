@@ -50,7 +50,7 @@ select{max-width:100%}
 <h1>Cleaning robots replay</h1>
 <p class="lead">Left: greedy Q-learning. Right: nearest-dirt rule. Both start at the dock with the same dirt.</p>
 <div id="root">Loading the replay ...</div>
-<p class="hint">Cost = steps + moves + 5 × collisions, the part of the return that Q-learning minimises (G = 10·k − cost). Keys: space = play or pause, left and right arrows = one step. The data comes from save_replay() in visualization.py.</p>
+<p class="hint">Cost = steps + moves + 5 × collisions, the part of the return that Q-learning minimises (G = 10 * k − cost). The data comes from save_replay() in visualization.py.</p>
 </main>
 
 <!-- data written by save_replay() in visualization.py, defines REPLAY -->
@@ -79,11 +79,10 @@ const COLLISION_COST = 5;
 // milliseconds per step at speed 1x
 const BASE_MS = 600;
 const SPEEDS = [0.5, 1, 2, 4];
-// three situations from the notebook: room B only, all dirt, Q-learning one step slower
+// two situations from the notebook paths plot: room B only and all dirt
 const PRESETS = [
   { label: "Room B only", dirt: "000101" },
   { label: "All dirt", dirt: "111111" },
-  { label: "Q slower but cheaper", dirt: "110000" },
 ];
 
 
@@ -131,7 +130,7 @@ function countCollisions(episode, t) {
 }
 
 
-// cost up to time step t: steps + moves + 5 * collisions, like calc_cost() in environment.py
+// cost up to time step t: steps + moves + 5 * collisions, like calculate_cost() in environment.py
 function countCost(episode, t) {
   return TIME_COST * t + MOVE_COST * countMoves(episode, t) + COLLISION_COST * countCollisions(episode, t);
 }
@@ -288,7 +287,7 @@ function Panel({ title, episode, t, maxSteps, maxMoves, maxCost }) {
 
 function App() {
   const episodes = REPLAY.episodes;
-  // start with all dirt, the last situation in env.dirt_configs
+  // start with all dirt, the last situation in env.dirt_situations
   const [index, setIndex] = useState(episodes.length - 1);
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);

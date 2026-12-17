@@ -1,11 +1,17 @@
 """
-Drawing the robots' paths for one episode
+Drawing and recording episodes
 A rollout plays one episode with a fixed policy, plot_paths draws both robots' paths on the grid.
+record_episode and save_replay write the episodes for replay.html, plot_joint_q and plot_distance_map
+draw one state's Q-values and one BFS distance map, plot_episode_stats draws the learning curves.
 """
-import numpy as np
+import os
 import json
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
-from environment import SHAPE, MOVES, WAIT, TIME_COST, MOVE_COST, COLLISION_COST
+from environment import SHAPE, MOVES, TIME_COST, MOVE_COST, COLLISION_COST
+
 # colour of robot 1 and robot 2
 ROBOT_COLORS = ("tab:blue", "tab:orange")
 # small sideways shift of each path, so the two paths stay visible where they overlap
@@ -24,11 +30,12 @@ def rollout(env, choose_action, dirt):
         dirt: Dirt situation to start from, e.g. (1, 1, 1, 1, 1, 1).
 
     Returns:
-        A tuple (states, moves).
+        A tuple (states, moves, collisions).
         states is the list of all visited states, the start state included.
         moves is the total number of robot moves in the episode.
+        collisions is the number of collisions in the episode.
     """
-    state = env.reset(dirt=dirt)
+    state = env.reset(dirt = dirt)
     states = [state]
     moves = 0
     collisions = 0
@@ -93,6 +100,7 @@ def draw_robot_path(ax, path, color, label):
     # start cell at the dock
     ax.scatter(path[0, 1], path[0, 0], s = 120, color = color, edgecolor = "black")
 
+
 def plot_paths(ax, env, states, moves, collisions, title):
     """
     Draws walls, dirt and both robots' paths of one episode.
@@ -102,6 +110,7 @@ def plot_paths(ax, env, states, moves, collisions, title):
         env: CleaningEnv, gives walls and dirt_cells.
         states: List of states from rollout().
         moves: Total robot moves from rollout().
+        collisions: Number of collisions from rollout().
         title: Name of the policy, e.g. "Q-learning" or "baseline".
     """
     # walls in grey, vmax = 1.5 keeps them mid grey instead of black
@@ -120,6 +129,7 @@ def plot_paths(ax, env, states, moves, collisions, title):
     ax.set_yticks(range(env.walls.shape[0]))
     ax.legend(loc = "upper left", fontsize = 7)
 
+
 def record_episode(env, choose_action, dirt):
     """
 
@@ -133,10 +143,10 @@ def record_episode(env, choose_action, dirt):
         dirt: Dirt situation to start from, e.g. (1, 1, 1, 1, 1, 1).
 
     Returns:
-        episode: Dictionary with "states" (start state included),
-            "actions" (one (a1, a2) pair per step) and "success".
+        episode: Dictionary with "states" (start state included), "actions" (one (a1, a2) pair per step),
+            "collisions" (0 or 1 per step) and "success".
     """
-    state = env.reset(dirt=dirt)
+    state = env.reset(dirt = dirt)
     states = [state]
     actions = []
     collisions = []
@@ -159,7 +169,8 @@ def record_episode(env, choose_action, dirt):
     }
     return episode
 
-def save_replay(env, q_policy, base_policy, situations, filename):
+
+def save_replay(env, q_policy, base_policy, situations, folder):
     """
 
     Developed with Claude Opus 5.5
@@ -170,8 +181,11 @@ def save_replay(env, q_policy, base_policy, situations, filename):
         env: CleaningEnv, gives walls and dirt_cells.
         q_policy: Greedy Q-learning policy, state -> joint action.
         base_policy: Baseline policy, state -> joint action.
-        situations: List of dirt situations to record, e.g. env.dirt_configs.
-        filename: Output file, replay_data.js next to replay.html.
+        situations: List of dirt situations to record, e.g. env.dirt_situations.
+        folder: Folder of replay.html, the data is saved there as replay_data.js.
+
+    Returns:
+        filename: Path of the saved file.
     """
     episodes = []
     for dirt in situations:
@@ -185,12 +199,17 @@ def save_replay(env, q_policy, base_policy, situations, filename):
         "dirt_cells": env.dirt_cells,
         "episodes": episodes,
     }
+    # the folder is made on the first run, after that the file is overwritten on every run
+    os.makedirs(folder, exist_ok = True)
     # a .js file and not a .json file: a page opened by double click may load a script,
     # but the browser blocks it from reading a .json file next to it
+    filename = os.path.join(folder, "replay_data.js")
     with open(filename, "w") as f:
         f.write("const REPLAY = ")
         json.dump(replay, f)
         f.write(";\n")
+    return filename
+
 
 def plot_joint_q(ax, Q, state, title):
     """
@@ -221,78 +240,61 @@ def plot_joint_q(ax, Q, state, title):
     ax.set_ylabel("robot 1 action")
     ax.set_title(title)
 
-def get_value_map(Q, other_pos, dirt):
-    """
-    Places robot 1 on every cell while robot 2 and the dirt stay fixed,
-    and reads V(s) = max_a Q(s, a) and robot 1's greedy action from the Q-table.
 
-    Args:
-        Q: Dictionary mapping state -> action values.
-        other_pos: Fixed cell (row, col) of robot 2.
-        dirt: Fixed tuple of 0/1 dirt flags.
-
-    Returns:
-        A tuple (values, actions).
-        values is an array of SHAPE with V(s), np.nan where the state was never visited.
-        actions is an array of SHAPE with robot 1's greedy action, -1 where the state was never visited.
+def plot_distance_map(ax, env, distances, target, title):
     """
-    values = np.full(SHAPE, np.nan)
-    actions = np.full(SHAPE, -1)
-    for row in range(SHAPE[0]):
-        for col in range(SHAPE[1]):
-            state = ((row, col), other_pos, dirt)
-            # only visited states, Q[state] would add a new row of zeros to the defaultdict
-            if state in Q:
-                # v(s) = max_a q(s, a), like Lab03
-                values[row, col] = np.max(Q[state])
-                # robot 1's part of the greedy joint action a = 5 * a1 + a2
-                actions[row, col] = np.argmax(Q[state]) // len(MOVES)
-    return values, actions
-
-def draw_arrows(ax, actions):
-    """
-    Draws robot 1's greedy action on every cell: an arrow for a move, a dot for WAIT.
+    Draws one BFS distance map: the number of moves from every cell to one dirt cell.
 
     Args:
         ax: Matplotlib axis to draw on.
-        actions: Array from get_value_map(), -1 where the state was never visited.
-    """
-    for row in range(SHAPE[0]):
-        for col in range(SHAPE[1]):
-            a = actions[row, col]
-            if a == WAIT:
-                ax.scatter(col, row, s = 15, color = "white", edgecolor = "black")
-            elif a >= 0:
-                row_change, col_change = MOVES[a]
-                # short arrow through the cell centre, x = column, y = row
-                ax.arrow(col - 0.25 * col_change, row - 0.25 * row_change, 0.4 * col_change, 0.4 * row_change,
-                         head_width = 0.18, head_length = 0.12, length_includes_head = True, color = "white")
-
-def plot_value_map(ax, env, Q, other_pos, dirt, title):
-    """
-    Draws V(s) as colours and robot 1's greedy action as arrows, robot 2 and the dirt fixed.
-
-    Args:
-        ax: Matplotlib axis to draw on.
-        env: CleaningEnv, gives walls and dirt_cells.
-        Q: Dictionary mapping state -> action values.
-        other_pos: Fixed cell of robot 2.
-        dirt: Fixed tuple of 0/1 dirt flags.
+        env: CleaningEnv, gives walls.
+        distances: BFS distance map from make_distance_maps(), np.inf on walls.
+        target: Dirt cell (row, col) the distances belong to.
         title: Title of the plot.
-
-    Returns:
-        image: The value image, needed for the colour bar.
     """
-    values, actions = get_value_map(Q, other_pos, dirt)
-    # never visited cells are np.nan and stay white
-    image = ax.imshow(values, cmap = "viridis")
-    # walls in grey on top, masked_where hides every cell that is not a wall
+    # walls are np.inf, hide them so the colours only cover reachable cells
+    ax.imshow(np.ma.masked_where(env.walls, distances), cmap = "viridis_r")
+    # walls in grey on top
     ax.imshow(np.ma.masked_where(~env.walls, env.walls), cmap = "Greys", vmin = 0, vmax = 1.5)
-    draw_dirt(ax, env.dirt_cells, dirt)
-    draw_arrows(ax, actions)
-    # robot 2 as a big circle in its colour
-    ax.scatter(other_pos[1], other_pos[0], s = 200, color = ROBOT_COLORS[1], edgecolor = "black")
+    max_distance = np.max(distances[~env.walls])
+    for row in range(SHAPE[0]):
+        for col in range(SHAPE[1]):
+            if not env.walls[row, col]:
+                # far cells are dark, so their number is white
+                if distances[row, col] > max_distance / 2:
+                    color = "white"
+                else:
+                    color = "black"
+                # x = column, y = row
+                ax.text(col, row, int(distances[row, col]), ha = "center", va = "center", color = color)
+    # target dirt framed in red, a cell reaches from -0.5 to +0.5 around its centre
+    row, col = target
+    ax.add_patch(Rectangle((col - 0.5, row - 0.5), 1, 1, fill = False, edgecolor = "red", linewidth = 2.5))
     ax.set_title(title)
     ax.set_xticks(range(SHAPE[1]))
     ax.set_yticks(range(SHAPE[0]))
-    return image
+
+
+def moving_average(values, window = 1000):
+    """window 20 -> 1000 for 100k episodes."""
+    return pd.Series(values).rolling(window).mean()
+
+
+def plot_moving_average(ax, values, ylabel, title):
+    ax.plot(moving_average(values), color = "red")
+    ax.set_xlabel("episode")
+    ax.set_ylabel(ylabel)
+    ax.set_title(title)
+
+
+def plot_episode_stats(episode_lengths, episode_rewards):
+    """
+    Plotting the statistics of the training process.
+    Args:
+        episode_lengths is an array holding the lengths of each episode (how many steps have been taken)
+        episode_rewards is an array holding the achieved reward of each episode
+    """
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize = (12, 4))
+    plot_moving_average(ax1, episode_lengths, "steps", "steps over time")
+    plot_moving_average(ax2, episode_rewards, "total reward", "reward over time")
+    plt.show()
