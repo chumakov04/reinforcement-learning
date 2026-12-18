@@ -47,7 +47,7 @@ def calculate_new_Q(Q, reward, discount_factor, state, next_state, current_actio
     Q[state][current_action] += alpha * td_error
 
 
-def q_learning(env, num_episodes, discount_factor = 1.0, alpha = 0.5, epsilon = 0.1):
+def q_learning(env, num_episodes, discount_factor = 1.0, alpha = 0.7, epsilon = 0.3):
     """
     Implementation of the Q-learning algorithm.
 
