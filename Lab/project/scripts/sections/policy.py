@@ -1,12 +1,12 @@
 """
-Helpers for the Policy section
+Helpers for the Learned greedy policy section
 Robot 2 and the dirt stay fixed and robot 1 is placed on every cell, like Lab03 fixes usable_ace.
 The colour of a cell is V(s) = max_a Q(s, a), the arrow is robot 1's part of the greedy joint action.
 """
 import numpy as np
 import matplotlib.pyplot as plt
 from environment import SHAPE, MOVES, WAIT
-from visualization import ROBOT_COLORS, draw_dirt
+from sections.drawing import ROBOT_COLORS, draw_dirt
 
 
 def get_value_table(Q, other_pos, dirt):
