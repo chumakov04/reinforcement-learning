@@ -1,11 +1,13 @@
-<!-- developed with Claude Opus 5.5 -->
+<!-- developed with Claude Opus 5.5
+Prompt: lets add to html 3d view of room with shaders and graphics of real rooms and robots moving with ability to view somwhere above but rotate also and be inside / outside room as button 3d while every else functionlity stays same
+-->
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cleaning robots replay</title>
-<meta name="claude:search" content="Side-by-side replay of two cleaning robots on an 8x8 grid apartment, learned Q-learning policy on the left and a nearest-dirt rule on the right. Play, pause, step or scrub through an episode, change speed and pick one of 63 dirt situations; robots glide cell to cell and dirt disappears when cleaned, with live step, move and cost counters.">
+<meta name="claude:search" content="Side-by-side replay of two cleaning robots on an 8x8 grid apartment, learned Q-learning policy on the left and a nearest-dirt rule on the right. Play, pause, step or scrub through an episode, change speed and pick one of 63 dirt situations; robots glide cell to cell and dirt disappears when cleaned, with live step, move and cost counters. A 3D button shows the same replay in a three.js model of the apartment with furniture, which can be turned and zoomed.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Spectral:wght@500&display=swap" rel="stylesheet">
 <style>
@@ -43,14 +45,33 @@ select{max-width:100%}
 .bar i{display:block;height:100%;border-radius:5px;background:var(--ink)}
 .hint{color:var(--muted);font-size:13px;margin-top:24px}
 @media (prefers-reduced-motion:reduce){.robot,.dirt{transition:none}}
+.view3d{position:relative;width:100%;aspect-ratio:1/0.9;border:2px solid var(--wall);border-radius:4px;overflow:hidden;background:var(--bg);touch-action:none;cursor:grab}
+.view3d:active{cursor:grabbing}
+.view3d canvas{display:block}
+.view3d p{position:absolute;inset:0;margin:0;display:grid;place-items:center;padding:16px;text-align:center;color:var(--muted)}
 </style>
+<!-- three.js for the 3D view, loaded as a module, the React code below reads it from window -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+window.THREE = THREE;
+window.OrbitControls = OrbitControls;
+</script>
 </head>
 <body>
 <main>
 <h1>Cleaning robots replay</h1>
 <p class="lead">Left: greedy Q-learning. Right: nearest-dirt rule. Both start at the dock with the same dirt.</p>
 <div id="root">Loading the replay ...</div>
-<p class="hint">Cost = steps + moves + 5 × collisions, the part of the return that Q-learning minimises (G = 10 * k − cost). The data comes from save_replay() in visualization.py.</p>
+<p class="hint">Cost = steps + moves + 5 × collisions, the part of the return that Q-learning minimises (G = 10 * k − cost). 3D view: drag to turn, scroll to zoom, right-drag to slide, both panels share one camera. The data comes from save_replay() in visualization.py.</p>
 </main>
 
 <!-- data written by save_replay() in visualization.py, defines REPLAY -->
@@ -61,7 +82,7 @@ select{max-width:100%}
 <script src="https://unpkg.com/@babel/standalone@7.29.17/babel.min.js"></script>
 
 <script type="text/babel">
-const { useState, useEffect } = React;
+const { useState, useEffect, useRef } = React;
 
 // size of one grid cell in pixels
 const CELL = 42;
@@ -245,7 +266,848 @@ function Grid({ episode, t }) {
 }
 
 
-function Panel({ title, episode, t, maxSteps, maxMoves, maxCost }) {
+// ---------- 3D view, drawn with three.js ----------
+
+// inner wall column and furniture, same as WALL_COLUMN and FURNITURE in environment.py
+const WALL_COLUMN = 3;
+const FURNITURE = [
+  { name: "sofa", cells: [[2, 0], [2, 1]] },
+  { name: "table", cells: [[1, 4], [1, 5], [1, 6]] },
+  { name: "bed", cells: [[4, 5], [4, 6]] },
+];
+// wall height (1 = one grid cell), cut low like a doll house so the robots stay visible
+const WALL_HEIGHT = 0.5;
+// camera at the start: where it stands, the point it looks at, field of view in degrees
+const CAMERA = { position: [2.6, 9.6, 8.6], target: [0, -0.3, 0.4], fov: 40 };
+// all open 3D views, they share one camera position
+const openScenes = [];
+
+
+// fixed random numbers (mulberry32), so the wood looks the same on every load
+function makeRandom(seed) {
+  let a = seed;
+  return function () {
+    a = (a + 0x6D2B79F5) | 0;
+    let r = Math.imul(a ^ (a >>> 15), 1 | a);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+
+// grid column -> x and grid row -> z in the 3D world, the apartment centre is at (0, 0)
+function worldX(col) {
+  return col + 0.5 - REPLAY.walls[0].length / 2;
+}
+
+
+function worldZ(row) {
+  return row + 0.5 - REPLAY.walls.length / 2;
+}
+
+
+// a canvas texture that three.js can put on a surface
+function canvasTexture(THREE, canvas) {
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+
+// oak floor boards, drawn once on a canvas
+function makeWoodTexture(THREE) {
+  const size = 1024;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  const random = makeRandom(7);
+  const boardsPerRow = 20;
+  const height = size / boardsPerRow;
+  for (let row = 0; row < boardsPerRow; row++) {
+    const y = row * height;
+    let x = -Math.floor(random() * 300);
+    while (x < size) {
+      const length = 260 + Math.floor(random() * 260);
+      ctx.fillStyle = "hsl(" + (27 + random() * 6) + ", 40%, " + (60 + random() * 10) + "%)";
+      ctx.fillRect(x, y, length, height);
+      // wood grain: thin wavy lines along the board
+      for (let g = 0; g < 7; g++) {
+        ctx.strokeStyle = "rgba(95, 58, 25, " + (0.05 + random() * 0.1) + ")";
+        ctx.lineWidth = 1 + random() * 1.5;
+        const y0 = y + random() * height;
+        const phase = random() * 6;
+        ctx.beginPath();
+        ctx.moveTo(x, y0);
+        for (let s = 1; s <= 10; s++) {
+          ctx.lineTo(x + s * length / 10, y0 + Math.sin(s * 0.7 + phase) * 2.5);
+        }
+        ctx.stroke();
+      }
+      // gap at the end of the board
+      ctx.fillStyle = "rgba(60, 35, 15, 0.45)";
+      ctx.fillRect(x, y, 2, height);
+      x += length;
+    }
+    // gap between two rows of boards
+    ctx.fillStyle = "rgba(60, 35, 15, 0.5)";
+    ctx.fillRect(0, y, size, 2);
+  }
+  ctx.fillStyle = "rgba(60, 35, 15, 0.45)";
+  ctx.fillRect(0, 0, 2, size);
+  const texture = canvasTexture(THREE, canvas);
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+
+// rug of the living room: blue field, cream border
+function makeRugTexture(THREE) {
+  const size = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#5f7f99";
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = "#efe6d2";
+  ctx.lineWidth = 14;
+  ctx.strokeRect(26, 26, size - 52, size - 52);
+  ctx.lineWidth = 4;
+  ctx.strokeRect(58, 58, size - 116, size - 116);
+  // diamonds in the middle
+  ctx.fillStyle = "rgba(239, 230, 210, 0.55)";
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 4; j++) {
+      const cx = 136 + i * 80;
+      const cy = 136 + j * 80;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 22);
+      ctx.lineTo(cx + 22, cy);
+      ctx.lineTo(cx, cy + 22);
+      ctx.lineTo(cx - 22, cy);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  return canvasTexture(THREE, canvas);
+}
+
+
+// top of a robot: its colour and its number, like the 2D robots
+function makeNumberTexture(THREE, color, number) {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(size / 2, size / 2, size * 0.36, 0, 2 * Math.PI);
+  ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 140px Inter, system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(String(number), size / 2, size / 2 + 8);
+  return canvasTexture(THREE, canvas);
+}
+
+
+// a box with its bottom at height y, it casts and receives shadows
+function addBox(THREE, parent, width, height, depth, x, y, z, material) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+  mesh.position.set(x, y + height / 2, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+
+// dirt shader: an irregular brown stain with crumbs, made of value noise
+const DIRT_VERTEX = `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const DIRT_FRAGMENT = `
+uniform vec3 uColor;
+uniform float uOpacity;
+uniform float uSeed;
+varying vec2 vUv;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7)) + uSeed * 17.31) * 43758.5453);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x);
+  float b = mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x);
+  return mix(a, b, u.y);
+}
+
+float fbm(vec2 p) {
+  float value = 0.0;
+  float amplitude = 0.5;
+  for (int i = 0; i < 4; i++) {
+    value += amplitude * noise(p);
+    p *= 2.0;
+    amplitude *= 0.5;
+  }
+  return value;
+}
+
+void main() {
+  float r = length(vUv - 0.5) * 2.0;
+  float n = fbm(vUv * 5.0);
+  // stain: a disc whose edge is pushed in and out by the noise
+  float stain = smoothstep(0.9, 0.6, r + (n - 0.5) * 0.6);
+  // crumbs: small dark spots near the stain
+  float crumbs = step(0.8, noise(vUv * 34.0)) * smoothstep(1.0, 0.55, r);
+  float alpha = max(stain * (0.55 + 0.35 * n), crumbs * 0.9);
+  vec3 color = mix(uColor * 0.55, uColor * 1.2, n);
+  gl_FragColor = vec4(color, alpha * uOpacity);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+
+function makeDirtMaterial(THREE, seed) {
+  return new THREE.ShaderMaterial({
+    vertexShader: DIRT_VERTEX,
+    fragmentShader: DIRT_FRAGMENT,
+    uniforms: {
+      uColor: { value: new THREE.Color("#7a4a24") },
+      uOpacity: { value: 1 },
+      uSeed: { value: seed },
+    },
+    transparent: true,
+    depthWrite: false,
+  });
+}
+
+
+// footprint of a furniture piece: centre, width along x, depth along z
+function getFootprint(cells) {
+  let minRow = cells[0][0];
+  let maxRow = cells[0][0];
+  let minCol = cells[0][1];
+  let maxCol = cells[0][1];
+  for (let i = 1; i < cells.length; i++) {
+    minRow = Math.min(minRow, cells[i][0]);
+    maxRow = Math.max(maxRow, cells[i][0]);
+    minCol = Math.min(minCol, cells[i][1]);
+    maxCol = Math.max(maxCol, cells[i][1]);
+  }
+  return {
+    x: (worldX(minCol) + worldX(maxCol)) / 2,
+    z: (worldZ(minRow) + worldZ(maxRow)) / 2,
+    width: maxCol - minCol + 1,
+    depth: maxRow - minRow + 1,
+  };
+}
+
+
+// sofa, its back to the north (-z), built inside a width x depth footprint
+function buildSofa(THREE, group, width, depth, materials) {
+  const w = width - 0.12;
+  const d = depth - 0.14;
+  for (let i = 0; i < 4; i++) {
+    const sx = i % 2 === 0 ? -1 : 1;
+    const sz = i < 2 ? -1 : 1;
+    addBox(THREE, group, 0.06, 0.08, 0.06, sx * (w / 2 - 0.06), 0, sz * (d / 2 - 0.06), materials.dark);
+  }
+  addBox(THREE, group, w, 0.2, d, 0, 0.08, 0, materials.fabric);
+  addBox(THREE, group, w, 0.44, 0.2, 0, 0.28, -d / 2 + 0.1, materials.fabric);
+  addBox(THREE, group, 0.16, 0.3, d, -w / 2 + 0.08, 0.28, 0, materials.fabric);
+  addBox(THREE, group, 0.16, 0.3, d, w / 2 - 0.08, 0.28, 0, materials.fabric);
+  // two seat cushions
+  const cushion = (w - 0.32) / 2 - 0.02;
+  for (let i = 0; i < 2; i++) {
+    const cx = (i === 0 ? -1 : 1) * (cushion / 2 + 0.01);
+    addBox(THREE, group, cushion, 0.12, d - 0.24, cx, 0.28, 0.1, materials.cushion);
+  }
+  // two pillows leaning on the back
+  for (let i = 0; i < 2; i++) {
+    const pillow = addBox(THREE, group, 0.34, 0.28, 0.1, (i === 0 ? -1 : 1) * (w / 2 - 0.42), 0.4, -d / 2 + 0.28, materials.pillow);
+    pillow.rotation.x = -0.25;
+    pillow.rotation.z = i === 0 ? 0.12 : -0.12;
+  }
+}
+
+
+// table on four legs with a vase and a plant
+function buildTable(THREE, group, width, depth, materials) {
+  const w = width - 0.1;
+  const d = depth - 0.16;
+  addBox(THREE, group, w, 0.06, d, 0, 0.72, 0, materials.walnut);
+  for (let i = 0; i < 4; i++) {
+    const sx = i % 2 === 0 ? -1 : 1;
+    const sz = i < 2 ? -1 : 1;
+    addBox(THREE, group, 0.07, 0.72, 0.07, sx * (w / 2 - 0.1), 0, sz * (d / 2 - 0.1), materials.walnut);
+  }
+  const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.05, 0.22, 24), materials.ceramic);
+  vase.position.set(0, 0.78 + 0.11, 0);
+  vase.castShadow = true;
+  group.add(vase);
+  const plant = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 1), materials.plant);
+  plant.position.set(0, 1.08, 0);
+  plant.castShadow = true;
+  group.add(plant);
+  // two plates
+  for (let i = 0; i < 2; i++) {
+    const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.11, 0.02, 32), materials.ceramic);
+    plate.position.set((i === 0 ? -1 : 1) * w * 0.3, 0.79, 0);
+    plate.receiveShadow = true;
+    group.add(plate);
+  }
+}
+
+
+// bed with its head board at the east end (+x)
+function buildBed(THREE, group, width, depth, materials) {
+  const w = width - 0.08;
+  const d = depth - 0.08;
+  addBox(THREE, group, w, 0.24, d, 0, 0.04, 0, materials.walnut);
+  addBox(THREE, group, w - 0.1, 0.16, d - 0.08, -0.03, 0.28, 0, materials.sheet);
+  // blanket over the foot end, a bit wider than the mattress
+  addBox(THREE, group, w * 0.62, 0.05, d - 0.02, -w / 2 + w * 0.31, 0.42, 0, materials.blanket);
+  addBox(THREE, group, 0.32, 0.1, d - 0.3, w / 2 - 0.3, 0.44, 0, materials.sheet);
+  addBox(THREE, group, 0.08, 0.8, d, w / 2 - 0.04, 0, 0, materials.walnut);
+}
+
+
+// any other blocked cell: a simple cupboard
+function buildCupboard(THREE, group, width, depth, materials) {
+  addBox(THREE, group, width - 0.12, 0.85, depth - 0.12, 0, 0, 0, materials.oak);
+}
+
+
+// robot vacuum: dark round body, coloured stripe and top with its number, laser tower at the back
+function buildRobot(THREE, color, number) {
+  const group = new THREE.Group();
+  const shell = new THREE.MeshStandardMaterial({ color: "#2c2f36", roughness: 0.35, metalness: 0.3 });
+  const top = new THREE.MeshStandardMaterial({ map: makeNumberTexture(THREE, color, number), roughness: 0.3, metalness: 0.1 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.31, 0.1, 48), [shell, top, shell]);
+  body.position.y = 0.07;
+  // turn the top so the number is upright for a robot that looks along +z
+  body.rotation.y = -Math.PI / 2;
+  body.castShadow = true;
+  group.add(body);
+  const stripeMaterial = new THREE.MeshStandardMaterial({ color: color, roughness: 0.4, emissive: color, emissiveIntensity: 0.15 });
+  const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.313, 0.313, 0.025, 48, 1, true), stripeMaterial);
+  stripe.position.y = 0.075;
+  group.add(stripe);
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.075, 0.05, 32), shell);
+  tower.position.set(0, 0.145, -0.17);
+  tower.castShadow = true;
+  group.add(tower);
+  // bumper window at the front, it shows where the robot looks
+  const bumper = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.315, 0.315, 0.04, 32, 1, true, -0.7, 1.4),
+    new THREE.MeshStandardMaterial({ color: "#0b0c10", roughness: 0.1, metalness: 0.5 })
+  );
+  bumper.position.y = 0.06;
+  group.add(bumper);
+  return group;
+}
+
+
+// smallest turn from angle a to angle b, k = 0 gives a, k = 1 gives b
+function turnAngle(a, b, k) {
+  let d = b - a;
+  while (d > Math.PI) {
+    d -= 2 * Math.PI;
+  }
+  while (d < -Math.PI) {
+    d += 2 * Math.PI;
+  }
+  return a + d * k;
+}
+
+
+// builds the apartment in a three.js scene inside a div, returns what React needs to drive it
+function createRoomScene(container) {
+  const THREE = window.THREE;
+  const walls = REPLAY.walls;
+  const nRows = walls.length;
+  const nCols = walls[0].length;
+  const halfW = nCols / 2;
+  const halfD = nRows / 2;
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  container.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  // page colour behind the apartment, it follows the light or dark theme, the ground fades into it
+  const pageColor = new THREE.Color().setStyle(getComputedStyle(container).backgroundColor);
+  scene.background = pageColor;
+  scene.fog = new THREE.Fog(pageColor, 22, 45);
+
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
+  const controls = new window.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+
+  // light: sky and ground fill light, warm sun with soft shadows, lamp light in each room
+  scene.add(new THREE.HemisphereLight("#ffffff", "#b8a48e", 1.5));
+  const sun = new THREE.DirectionalLight("#fff3e2", 2.6);
+  sun.position.set(4, 10, 6);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -7;
+  sun.shadow.camera.right = 7;
+  sun.shadow.camera.top = 7;
+  sun.shadow.camera.bottom = -7;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 30;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
+  scene.add(sun);
+  const lampA = new THREE.PointLight("#ffd9a8", 3, 7, 2);
+  lampA.position.set(worldX(1), 2.3, worldZ(4));
+  scene.add(lampA);
+  const lampB = new THREE.PointLight("#ffd9a8", 3, 7, 2);
+  lampB.position.set(worldX(5.5), 2.3, worldZ(4));
+  scene.add(lampB);
+
+  const materials = {
+    wall: new THREE.MeshStandardMaterial({ color: "#ece7df", roughness: 0.92 }),
+    wallTop: new THREE.MeshStandardMaterial({ color: "#5d5a55", roughness: 0.9 }),
+    skirting: new THREE.MeshStandardMaterial({ color: "#fbfaf7", roughness: 0.6 }),
+    ground: new THREE.MeshStandardMaterial({ color: pageColor.clone().lerp(new THREE.Color("#7d8089"), 0.18), roughness: 1 }),
+    fabric: new THREE.MeshStandardMaterial({ color: "#4f7282", roughness: 0.95 }),
+    cushion: new THREE.MeshStandardMaterial({ color: "#5a8090", roughness: 0.95 }),
+    pillow: new THREE.MeshStandardMaterial({ color: "#d9a441", roughness: 0.9 }),
+    dark: new THREE.MeshStandardMaterial({ color: "#2a2522", roughness: 0.6 }),
+    walnut: new THREE.MeshStandardMaterial({ color: "#6b4a33", roughness: 0.55 }),
+    oak: new THREE.MeshStandardMaterial({ color: "#b8905f", roughness: 0.6 }),
+    ceramic: new THREE.MeshStandardMaterial({ color: "#f4f1ea", roughness: 0.25 }),
+    plant: new THREE.MeshStandardMaterial({ color: "#4f8a4b", roughness: 0.8, flatShading: true }),
+    sheet: new THREE.MeshStandardMaterial({ color: "#f3f1ec", roughness: 0.9 }),
+    blanket: new THREE.MeshStandardMaterial({ color: "#b8644a", roughness: 0.95 }),
+    door: new THREE.MeshStandardMaterial({ color: "#d9c8ad", roughness: 0.55 }),
+    dock: new THREE.MeshStandardMaterial({ color: "#1f2126", roughness: 0.4, metalness: 0.3 }),
+    led: new THREE.MeshStandardMaterial({ color: "#3ddc84", emissive: "#3ddc84", emissiveIntensity: 2 }),
+  };
+
+  // ground around the apartment and the wooden floor
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), materials.ground);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.02;
+  ground.receiveShadow = true;
+  scene.add(ground);
+  const wood = makeWoodTexture(THREE);
+  wood.repeat.set(nCols / 4, nRows / 4);
+  wood.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(nCols, nRows),
+    new THREE.MeshStandardMaterial({ map: wood, roughness: 0.5, metalness: 0 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // rug in the lower part of room A
+  const rug = new THREE.Mesh(
+    new THREE.PlaneGeometry(WALL_COLUMN - 0.5, 2.6),
+    new THREE.MeshStandardMaterial({ map: makeRugTexture(THREE), roughness: 1 })
+  );
+  rug.rotation.x = -Math.PI / 2;
+  rug.position.set((worldX(0) + worldX(WALL_COLUMN - 1)) / 2, 0.003, worldZ(5));
+  rug.receiveShadow = true;
+  scene.add(rug);
+
+  // thin grid lines, they show the cells of the grid world on the floor
+  const linePoints = [];
+  for (let i = 0; i <= nCols; i++) {
+    linePoints.push(new THREE.Vector3(i - halfW, 0.005, -halfD));
+    linePoints.push(new THREE.Vector3(i - halfW, 0.005, halfD));
+  }
+  for (let i = 0; i <= nRows; i++) {
+    linePoints.push(new THREE.Vector3(-halfW, 0.005, i - halfD));
+    linePoints.push(new THREE.Vector3(halfW, 0.005, i - halfD));
+  }
+  const gridLines = new THREE.LineSegments(
+    new THREE.BufferGeometry().setFromPoints(linePoints),
+    new THREE.LineBasicMaterial({ color: "#000000", transparent: true, opacity: 0.13 })
+  );
+  scene.add(gridLines);
+
+  // walls: one block per wall cell of the inner wall, thin walls around the apartment
+  const wallSides = [materials.wall, materials.wall, materials.wallTop, materials.wall, materials.wall, materials.wall];
+  function addWall(width, depth, x, z) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, WALL_HEIGHT, depth), wallSides);
+    mesh.position.set(x, WALL_HEIGHT / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    scene.add(mesh);
+  }
+  const thickness = 0.16;
+  addWall(nCols + 2 * thickness, thickness, 0, -halfD - thickness / 2);
+  addWall(nCols + 2 * thickness, thickness, 0, halfD + thickness / 2);
+  addWall(thickness, nRows, -halfW - thickness / 2, 0);
+  addWall(thickness, nRows, halfW + thickness / 2, 0);
+  for (let row = 0; row < nRows; row++) {
+    if (walls[row][WALL_COLUMN]) {
+      addWall(1, 1, worldX(WALL_COLUMN), worldZ(row));
+    }
+  }
+  // white skirting boards along the outer walls
+  addBox(THREE, scene, nCols, 0.08, 0.03, 0, 0, -halfD + 0.015, materials.skirting);
+  addBox(THREE, scene, nCols, 0.08, 0.03, 0, 0, halfD - 0.015, materials.skirting);
+  addBox(THREE, scene, 0.03, 0.08, nRows, -halfW + 0.015, 0, 0, materials.skirting);
+  addBox(THREE, scene, 0.03, 0.08, nRows, halfW - 0.015, 0, 0, materials.skirting);
+
+  // door in the free cell of the inner wall, its leaf open against the wall
+  for (let row = 0; row < nRows; row++) {
+    if (!walls[row][WALL_COLUMN]) {
+      const x = worldX(WALL_COLUMN);
+      const z = worldZ(row);
+      addBox(THREE, scene, 0.05, WALL_HEIGHT - 0.02, 0.9, x + 0.53, 0, z - 0.5 - 0.46, materials.door);
+    }
+  }
+
+  // furniture: every blocked cell outside the inner wall
+  const furnitureCells = {};
+  for (let i = 0; i < FURNITURE.length; i++) {
+    const piece = FURNITURE[i];
+    // a piece is drawn only if all its cells are blocked in the replay data
+    let allBlocked = true;
+    for (let j = 0; j < piece.cells.length; j++) {
+      const cell = piece.cells[j];
+      if (!walls[cell[0]][cell[1]]) {
+        allBlocked = false;
+      }
+    }
+    if (!allBlocked) {
+      continue;
+    }
+    const box = getFootprint(piece.cells);
+    const group = new THREE.Group();
+    // pieces are built along x, a piece that is longer along z is turned
+    let width = box.width;
+    let depth = box.depth;
+    if (box.depth > box.width) {
+      width = box.depth;
+      depth = box.width;
+      group.rotation.y = Math.PI / 2;
+    }
+    if (piece.name === "sofa") {
+      buildSofa(THREE, group, width, depth, materials);
+    } else if (piece.name === "table") {
+      buildTable(THREE, group, width, depth, materials);
+    } else if (piece.name === "bed") {
+      buildBed(THREE, group, width, depth, materials);
+    } else {
+      buildCupboard(THREE, group, width, depth, materials);
+    }
+    group.position.set(box.x, 0, box.z);
+    scene.add(group);
+    for (let j = 0; j < piece.cells.length; j++) {
+      furnitureCells[piece.cells[j][0] + "-" + piece.cells[j][1]] = true;
+    }
+  }
+  for (let row = 0; row < nRows; row++) {
+    for (let col = 0; col < nCols; col++) {
+      const isOther = walls[row][col] && col !== WALL_COLUMN && !furnitureCells[row + "-" + col];
+      if (isOther) {
+        const group = new THREE.Group();
+        buildCupboard(THREE, group, 1, 1, materials);
+        group.position.set(worldX(col), 0, worldZ(row));
+        scene.add(group);
+      }
+    }
+  }
+
+  // charging dock behind the start cell of each robot, against the south wall
+  const startCells = REPLAY.episodes[0].q_learning.states[0];
+  for (let robot = 0; robot < 2; robot++) {
+    const cell = startCells[robot];
+    if (cell[0] === nRows - 1) {
+      const x = worldX(cell[1]);
+      addBox(THREE, scene, 0.42, 0.14, 0.1, x, 0, halfD - 0.05, materials.dock);
+      addBox(THREE, scene, 0.05, 0.02, 0.01, x, 0.1, halfD - 0.105, materials.led);
+    }
+  }
+
+  // dirt stains: one per dirt cell, shown when the cell is dirty at the start of the episode
+  const dirtMeshes = [];
+  for (let i = 0; i < REPLAY.dirt_cells.length; i++) {
+    const cell = REPLAY.dirt_cells[i];
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.86), makeDirtMaterial(THREE, i + 1));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.rotation.z = i * 1.3;
+    mesh.position.set(worldX(cell[1]), 0.007, worldZ(cell[0]));
+    mesh.renderOrder = 1;
+    scene.add(mesh);
+    dirtMeshes.push({ mesh: mesh, from: 1, to: 1 });
+  }
+
+  // robots
+  const robots = [];
+  for (let robot = 0; robot < 2; robot++) {
+    const model = buildRobot(THREE, ROBOT_COLORS[robot], robot + 1);
+    // robots wait at the dock looking north (-z)
+    model.rotation.y = Math.PI;
+    scene.add(model);
+    robots.push({ model: model, fromX: 0, fromZ: 0, toX: 0, toZ: 0, fromYaw: Math.PI, toYaw: Math.PI });
+  }
+
+  // paths: flat strips and dots on the floor, rebuilt when t changes
+  const trailGroup = new THREE.Group();
+  scene.add(trailGroup);
+  const stripGeometry = new THREE.PlaneGeometry(1, 1);
+  stripGeometry.rotateX(-Math.PI / 2);
+  const dotGeometry = new THREE.CircleGeometry(0.045, 20);
+  dotGeometry.rotateX(-Math.PI / 2);
+  const trailMaterials = [];
+  for (let robot = 0; robot < 2; robot++) {
+    trailMaterials.push(new THREE.MeshBasicMaterial({ color: ROBOT_COLORS[robot], transparent: true, opacity: 0.5, depthWrite: false }));
+  }
+
+  function buildTrails(episode, t) {
+    trailGroup.clear();
+    const last = Math.min(t, episode.states.length - 1);
+    for (let robot = 0; robot < 2; robot++) {
+      // same small sideways shift as PATH_SHIFTS in the 2D view
+      const shift = PATH_SHIFTS[robot];
+      let prevX = null;
+      let prevZ = null;
+      for (let i = 0; i <= last; i++) {
+        const cell = episode.states[i][robot];
+        const x = worldX(cell[1]) + shift;
+        const z = worldZ(cell[0]) + shift;
+        const isNewCell = prevX === null || prevX !== x || prevZ !== z;
+        if (isNewCell) {
+          const dot = new THREE.Mesh(dotGeometry, trailMaterials[robot]);
+          dot.position.set(x, 0.009 + robot * 0.001, z);
+          trailGroup.add(dot);
+        }
+        if (prevX !== null && isNewCell) {
+          const dx = x - prevX;
+          const dz = z - prevZ;
+          const strip = new THREE.Mesh(stripGeometry, trailMaterials[robot]);
+          strip.scale.set(Math.sqrt(dx * dx + dz * dz), 1, 0.09);
+          strip.rotation.y = Math.atan2(-dz, dx);
+          strip.position.set((x + prevX) / 2, 0.009 + robot * 0.001, (z + prevZ) / 2);
+          trailGroup.add(strip);
+        }
+        prevX = x;
+        prevZ = z;
+      }
+    }
+  }
+
+  // camera limits: not under the floor, not too close, not too far
+  controls.minDistance = 2;
+  controls.maxDistance = 28;
+  controls.maxPolarAngle = Math.PI * 0.47;
+
+  // the view that the user drags moves the camera of the other view too
+  const self = {};
+  controls.addEventListener("start", function () {
+    self.isDriver = true;
+    for (let i = 0; i < openScenes.length; i++) {
+      if (openScenes[i] !== self) {
+        openScenes[i].isDriver = false;
+      }
+    }
+  });
+  controls.addEventListener("change", function () {
+    if (!self.isDriver) {
+      return;
+    }
+    for (let i = 0; i < openScenes.length; i++) {
+      if (openScenes[i] !== self) {
+        openScenes[i].copyCamera(camera, controls.target);
+      }
+    }
+  });
+
+  function copyCamera(otherCamera, otherTarget) {
+    camera.position.copy(otherCamera.position);
+    controls.target.copy(otherTarget);
+    wake(50);
+  }
+
+  // a frame is drawn only while something moves, this saves the laptop battery
+  let drawUntil = 0;
+  function wake(ms) {
+    drawUntil = Math.max(drawUntil, performance.now() + ms);
+  }
+
+  // robots glide and dirt fades over `ms` milliseconds, like the CSS transition of the 2D view
+  let moveStart = 0;
+  let moveMs = 0;
+  let isFirstShow = true;
+  function showEpisode(episode, t, ms) {
+    const state = getState(episode, t);
+    const dirtNow = state[2];
+    const dirtStart = episode.states[0][2];
+    moveStart = performance.now();
+    moveMs = isFirstShow ? 0 : ms;
+    for (let robot = 0; robot < 2; robot++) {
+      const item = robots[robot];
+      const cell = state[robot];
+      item.fromX = item.model.position.x;
+      item.fromZ = item.model.position.z;
+      item.toX = worldX(cell[1]);
+      item.toZ = worldZ(cell[0]);
+      item.fromYaw = item.model.rotation.y;
+      const dx = item.toX - item.fromX;
+      const dz = item.toZ - item.fromZ;
+      // turn towards the next cell, keep looking the same way when the robot waits
+      if (!isFirstShow && Math.abs(dx) + Math.abs(dz) > 0.05) {
+        item.toYaw = Math.atan2(dx, dz);
+      } else {
+        item.toYaw = item.fromYaw;
+      }
+    }
+    for (let i = 0; i < dirtMeshes.length; i++) {
+      const item = dirtMeshes[i];
+      item.mesh.visible = dirtStart[i] === 1;
+      item.from = item.mesh.material.uniforms.uOpacity.value;
+      item.to = dirtNow[i];
+    }
+    buildTrails(episode, t);
+    isFirstShow = false;
+    wake(moveMs + 100);
+  }
+
+  function resize() {
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    if (width === 0 || height === 0) {
+      return;
+    }
+    renderer.setSize(width, height);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    wake(100);
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(container);
+  resize();
+
+  // one frame: move robots, fade dirt, draw
+  let frameId = 0;
+  function animate(now) {
+    frameId = requestAnimationFrame(animate);
+    let k = 1;
+    if (moveMs > 0) {
+      k = Math.min(Math.max((now - moveStart) / moveMs, 0), 1);
+    }
+    for (let robot = 0; robot < 2; robot++) {
+      const item = robots[robot];
+      item.model.position.x = item.fromX + (item.toX - item.fromX) * k;
+      item.model.position.z = item.fromZ + (item.toZ - item.fromZ) * k;
+      // the turn is done in the first third of the step
+      item.model.rotation.y = turnAngle(item.fromYaw, item.toYaw, Math.min(k * 3, 1));
+    }
+    for (let i = 0; i < dirtMeshes.length; i++) {
+      const item = dirtMeshes[i];
+      item.mesh.material.uniforms.uOpacity.value = item.from + (item.to - item.from) * k;
+    }
+    // update() is true while the user turns the camera or it slows down after a drag
+    const cameraMoved = controls.update();
+    if (cameraMoved || now < drawUntil) {
+      renderer.render(scene, camera);
+    }
+  }
+
+  // free the graphics memory when the 3D view is closed
+  function dispose() {
+    cancelAnimationFrame(frameId);
+    observer.disconnect();
+    controls.dispose();
+    scene.traverse(function (object) {
+      if (object.geometry) {
+        object.geometry.dispose();
+      }
+      if (object.material) {
+        const list = Array.isArray(object.material) ? object.material : [object.material];
+        for (let i = 0; i < list.length; i++) {
+          if (list[i].map) {
+            list[i].map.dispose();
+          }
+          list[i].dispose();
+        }
+      }
+    });
+    renderer.dispose();
+    renderer.forceContextLoss();
+    container.removeChild(renderer.domElement);
+    const index = openScenes.indexOf(self);
+    if (index >= 0) {
+      openScenes.splice(index, 1);
+    }
+  }
+
+  camera.position.set(CAMERA.position[0], CAMERA.position[1], CAMERA.position[2]);
+  controls.target.set(CAMERA.target[0], CAMERA.target[1], CAMERA.target[2]);
+  camera.fov = CAMERA.fov;
+  camera.updateProjectionMatrix();
+  controls.update();
+  frameId = requestAnimationFrame(animate);
+  self.isDriver = false;
+  self.showEpisode = showEpisode;
+  self.copyCamera = copyCamera;
+  self.dispose = dispose;
+  openScenes.push(self);
+  return self;
+}
+
+
+// React wrapper of the 3D view: it builds the scene once and passes every new time step to it
+function Room3D({ episode, t, moveMs }) {
+  const holder = useRef(null);
+  const sceneRef = useRef(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(function () {
+    if (window.THREE === undefined || window.OrbitControls === undefined) {
+      setFailed(true);
+      return;
+    }
+    const scene = createRoomScene(holder.current);
+    sceneRef.current = scene;
+    return function () {
+      scene.dispose();
+      sceneRef.current = null;
+    };
+  }, []);
+
+  useEffect(function () {
+    if (sceneRef.current !== null) {
+      sceneRef.current.showEpisode(episode, t, moveMs);
+    }
+  }, [episode, t, moveMs]);
+
+  return (
+    <div className="view3d" ref={holder}>
+      {failed ? <p>three.js could not be loaded, the 3D view needs an internet connection.</p> : null}
+    </div>
+  );
+}
+
+
+function Panel({ title, episode, t, maxSteps, maxMoves, maxCost, show3d, moveMs }) {
   const steps = episode.states.length - 1;
   const shownT = Math.min(t, steps);
   const moves = countMoves(episode, shownT);
@@ -268,7 +1130,7 @@ function Panel({ title, episode, t, maxSteps, maxMoves, maxCost }) {
     <section className="panel">
       <h2>{title}</h2>
       <p className="status">{status}</p>
-      <Grid episode={episode} t={t} />
+      {show3d ? <Room3D episode={episode} t={t} moveMs={moveMs} /> : <Grid episode={episode} t={t} />}
       <div className="numbers">
         <div><b>{shownT}</b><span>of {steps} steps</span></div>
         <div><b>{moves}</b><span>robot moves</span></div>
@@ -292,6 +1154,8 @@ function App() {
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  // 2D grid or 3D apartment
+  const [show3d, setShow3d] = useState(false);
 
   const item = episodes[index];
   const qSteps = item.q_learning.states.length - 1;
@@ -302,6 +1166,11 @@ function App() {
   const maxMoves = Math.max(countMoves(item.q_learning, qSteps), countMoves(item.baseline, bSteps), 1);
   const maxCost = Math.max(countCost(item.q_learning, qSteps), countCost(item.baseline, bSteps), 1);
   const stepMs = BASE_MS / speed;
+  // glide time of the robots, the same as --step-ms of the 2D view, no gliding if the system asks for less motion
+  let moveMs = playing ? stepMs : 150;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    moveMs = 0;
+  }
 
   // one timer per step while playing, it stops at the end of the timeline
   useEffect(function () {
@@ -411,9 +1280,15 @@ function App() {
           onChange={function (event) { setPlaying(false); setT(Number(event.target.value)); }} />
         <span>{lastT}</span>
       </div>
+      <div className="controls">
+        <button className={show3d ? "" : "on"} onClick={function () { setShow3d(false); }}>2D</button>
+        <button className={show3d ? "on" : ""} onClick={function () { setShow3d(true); }}>3D</button>
+      </div>
       <div className="panels">
-        <Panel title="Q-learning" episode={item.q_learning} t={t} maxSteps={lastT} maxMoves={maxMoves} maxCost={maxCost} />
-        <Panel title="Nearest-dirt rule" episode={item.baseline} t={t} maxSteps={lastT} maxMoves={maxMoves} maxCost={maxCost} />
+        <Panel title="Q-learning" episode={item.q_learning} t={t} maxSteps={lastT} maxMoves={maxMoves} maxCost={maxCost}
+          show3d={show3d} moveMs={moveMs} />
+        <Panel title="Nearest-dirt rule" episode={item.baseline} t={t} maxSteps={lastT} maxMoves={maxMoves} maxCost={maxCost}
+          show3d={show3d} moveMs={moveMs} />
       </div>
     </div>
   );
