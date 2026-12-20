@@ -5,8 +5,8 @@ The colour of a cell is V(s) = max_a Q(s, a), the arrow is robot 1's part of the
 """
 import numpy as np
 import matplotlib.pyplot as plt
-from environment import SHAPE, MOVES, WAIT
-from sections.drawing import ROBOT_COLORS, draw_dirt
+from q_learning.environment_8 import SHAPE, MOVES, WAIT
+from notebook_sections.drawing import ROBOT_COLORS, draw_dirt
 
 
 def get_value_table(Q, other_pos, dirt):
@@ -61,8 +61,10 @@ def draw_arrows(ax, policy_table):
         ax: Matplotlib axis to draw on.
         policy_table: Array from get_policy_table(), -1 where the state was never visited.
     """
-    for row in range(SHAPE[0]):
-        for col in range(SHAPE[1]):
+    # grid size from the table, so the 16 by 16 value maps can use it too
+    n_rows, n_cols = policy_table.shape
+    for row in range(n_rows):
+        for col in range(n_cols):
             a = policy_table[row, col]
             if a == WAIT:
                 # x = column, y = row

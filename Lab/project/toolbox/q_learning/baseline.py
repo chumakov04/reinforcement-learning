@@ -5,7 +5,7 @@ Distances are real walking distances around the wall and through the door, found
 """
 from collections import deque
 import numpy as np
-from environment import SHAPE, MOVES, UP, RIGHT, DOWN, LEFT, WAIT, move_robot
+from q_learning.environment_8 import MOVES, UP, RIGHT, DOWN, LEFT, WAIT, move_robot
 
 # 4 moving actions
 DIRECTIONS = (UP, RIGHT, DOWN, LEFT)
@@ -24,14 +24,14 @@ def bfs_distances(walls, target):
             Wall cells are never reached and stay np.inf.
     """
     # every cell starts as not reached yet
-    distances = np.full(SHAPE, np.inf)
+    distances = np.full(walls.shape, np.inf)
     distances[target] = 0
     # cells whose neighbours still have to be checked, first in first out
     queue = deque([target])
     while queue:
         cell = queue.popleft()
         for action in DIRECTIONS:
-            # reuse move_robot from environment.py, bump = wall or outer border
+            # reuse move_robot from environment_8.py, bump = wall or outer border
             next_cell, bump = move_robot(walls, cell, action)
             # BFS reaches every cell first on a shortest path, so set its distance only once
             if not bump and distances[next_cell] == np.inf:

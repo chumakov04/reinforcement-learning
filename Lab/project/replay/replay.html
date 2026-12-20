@@ -7,7 +7,7 @@ Prompt: lets add to html 3d view of room with shaders and graphics of real rooms
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cleaning robots replay</title>
-<meta name="claude:search" content="Side-by-side replay of two cleaning robots on an 8x8 grid apartment, learned Q-learning policy on the left and a nearest-dirt rule on the right. Play, pause, step or scrub through an episode, change speed and pick one of 63 dirt situations; robots glide cell to cell and dirt disappears when cleaned, with live step, move and cost counters. A 3D button shows the same replay in a three.js model of the apartment with furniture, which can be turned and zoomed.">
+<meta name="claude:search" content="Side-by-side replay of two cleaning robots, with two buttons to switch between the 8x8 apartment (tabular Q-learning, 63 dirt situations) and the 16x16 apartment with four rooms (semi-gradient Q-learning with a linear function, 12 dirt cells). Learned greedy policy on the left and a nearest-dirt rule on the right. Play, pause, step or scrub through an episode and pick a dirt situation; robots glide cell to cell and dirt disappears when cleaned, with live step, move and cost counters. A 3D button shows the same replay in a three.js model of the apartment with furniture, which can be turned and zoomed.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Spectral:wght@500&display=swap" rel="stylesheet">
 <style>
@@ -69,13 +69,14 @@ window.OrbitControls = OrbitControls;
 <body>
 <main>
 <h1>Cleaning robots replay</h1>
-<p class="lead">Left: greedy Q-learning. Right: nearest-dirt rule. Both start at the dock with the same dirt.</p>
+<p class="lead">Left is greedy learned policy, tabular Q-learning on the 8 by 8 apartment or semi-gradient Q-learning on the 16 by 16 apartment. Right is nearest-dirt rule. Both start at the dock with the same dirt.</p>
 <div id="root">Loading the replay ...</div>
-<p class="hint">Cost = steps + moves + 5 × collisions, the part of the return that Q-learning minimises (G = 10 * k − cost). 3D view: drag to turn, scroll to zoom, right-drag to slide, both panels share one camera. The data comes from save_replay() in visualization.py.</p>
+<p class="hint">Cost = steps + moves + 5 × collisions, the part of the return that Q-learning minimises (G = 10 * k − cost). The data comes from save_replay() in toolbox/notebook_sections/replay.py with data/replay_data_tabular.js for the 8 by 8 apartment, data/replay_data_gradient.js for the 16 by 16 apartment.</p>
 </main>
 
-<!-- data written by save_replay() in visualization.py, defines REPLAY -->
-<script src="replay_data.js"></script>
+<!-- data written by save_replay() in notebook_sections/replay.py, defines REPLAY_TABULAR and REPLAY_GRADIENT -->
+<script src="data/replay_data_tabular.js"></script>
+<script src="data/replay_data_gradient.js"></script>
 <!-- React 18, and Babel which turns the JSX below into plain JavaScript inside the browser -->
 <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
 <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
@@ -84,34 +85,89 @@ window.OrbitControls = OrbitControls;
 <script type="text/babel">
 const { useState, useEffect, useRef } = React;
 
-// size of one grid cell in pixels
-const CELL = 42;
 // colour of robot 1 and robot 2, same as ROBOT_COLORS ("tab:blue", "tab:orange") in visualization.py
 const ROBOT_COLORS = ["#1f77b4", "#ff7f0e"];
 // small sideways shift of each path, same as PATH_SHIFTS in visualization.py
 const PATH_SHIFTS = [-0.12, 0.12];
-// actions in the order of environment.py: UP, RIGHT, DOWN, LEFT, WAIT
+// actions in the order of environment_8.py: UP, RIGHT, DOWN, LEFT, WAIT
 const ACTION_NAMES = ["↑", "→", "↓", "←", "wait"];
 const WAIT = 4;
-// cost weights, same as TIME_COST, MOVE_COST and COLLISION_COST in environment.py
+// cost weights, same as TIME_COST, MOVE_COST and COLLISION_COST in environment_8.py
 const TIME_COST = 1;
 const MOVE_COST = 1;
 const COLLISION_COST = 5;
-// milliseconds per step at speed 1x
-const BASE_MS = 600;
-const SPEEDS = [0.5, 1, 2, 4];
-// two situations from the notebook paths plot: room B only and all dirt
-const PRESETS = [
-  { label: "Room B only", dirt: "000101" },
-  { label: "All dirt", dirt: "111111" },
-];
+// milliseconds per step while playing
+const STEP_MS = 600;
+
+// one entry per button: data, grid cell size in pixels, presets and the 3D layout of each apartment
+// wallColumn and wallRow are the inner walls (-1 = no inner wall row), same as in environment_8.py and environment_16.py
+const LAYOUTS = {
+  tabular: {
+    button: "Tabular Q-learning (8 by 8 grid)",
+    data: typeof REPLAY_TABULAR === "undefined" ? null : REPLAY_TABULAR,
+    qTitle: "Tabular Q-learning",
+    cell: 42,
+    robot: { size: 0.62, font: 14, border: 2 },
+    // two situations from the notebook paths plot: room B only and all dirt
+    presets: [
+      { label: "Room B only", dirt: "000101" },
+      { label: "All dirt", dirt: "111111" },
+    ],
+    wallColumn: 3,
+    wallRow: -1,
+    furniture: [
+      { name: "sofa", cells: [[2, 0], [2, 1]] },
+      { name: "table", cells: [[1, 4], [1, 5], [1, 6]] },
+      { name: "bed", cells: [[4, 5], [4, 6]] },
+    ],
+    // ceiling lamps (row, col) and the rug in the lower part of room A
+    lamps: [[4, 1], [4, 5.5]],
+    rug: { row: 5, col: 1, width: 2.5, depth: 2.6 },
+  },
+  gradient: {
+    button: "Semi-gradient Q-learning (16 by 16 grid)",
+    data: typeof REPLAY_GRADIENT === "undefined" ? null : REPLAY_GRADIENT,
+    qTitle: "Semi-gradient Q-learning",
+    cell: 28,
+    robot: { size: 0.72, font: 11, border: 1.5 },
+    // two situations from the notebook paths plot: rooms B and D only and all dirt
+    presets: [
+      { label: "Rooms B and D", dirt: "000111000111" },
+      { label: "All dirt", dirt: "111111111111" },
+    ],
+    wallColumn: 7,
+    wallRow: 7,
+    furniture: [
+      { name: "bed", cells: [[1, 1], [1, 2], [2, 1], [2, 2]] },
+      { name: "wardrobe", cells: [[5, 5], [5, 6]] },
+      { name: "sofa", cells: [[1, 10], [1, 11], [1, 12]] },
+      { name: "table", cells: [[4, 12], [4, 13]] },
+      { name: "shelf", cells: [[9, 0], [10, 0]] },
+      { name: "table", cells: [[12, 3], [12, 4]] },
+      { name: "table", cells: [[12, 10], [12, 11], [12, 12]] },
+      { name: "counter", cells: [[15, 13], [15, 14], [15, 15]] },
+    ],
+    // one ceiling lamp per room, the rug in room B
+    lamps: [[3, 3], [3, 11.5], [11.5, 3], [11.5, 11.5]],
+    rug: { row: 2.5, col: 11, width: 4.6, depth: 1.8 },
+  },
+};
+// the layout and data of the pressed button, set by chooseLayout()
+let LAYOUT = null;
+let REPLAY = null;
+
+
+function chooseLayout(name) {
+  LAYOUT = LAYOUTS[name];
+  REPLAY = LAYOUT.data;
+}
 
 
 // cell (row, col) -> pixel position of its top left corner
 function toPixels(cell) {
   const row = cell[0];
   const col = cell[1];
-  return { x: col * CELL, y: row * CELL };
+  return { x: col * LAYOUT.cell, y: row * LAYOUT.cell };
 }
 
 
@@ -122,7 +178,7 @@ function getState(episode, t) {
 }
 
 
-// robot moves up to time step t = actions that are not WAIT, like info["moves"] in environment.py
+// robot moves up to time step t = actions that are not WAIT, like info["moves"] in environment_8.py
 function countMoves(episode, t) {
   let moves = 0;
   for (let i = 0; i < t && i < episode.actions.length; i++) {
@@ -137,7 +193,7 @@ function countMoves(episode, t) {
 }
 
 
-// collisions up to time step t, like info["collision"] in environment.py
+// collisions up to time step t, like info["collision"] in environment_8.py
 function countCollisions(episode, t) {
   // replay data written before collisions were recorded has no list, count 0 then
   if (episode.collisions === undefined) {
@@ -151,7 +207,7 @@ function countCollisions(episode, t) {
 }
 
 
-// cost up to time step t: steps + moves + 5 * collisions, like calculate_cost() in environment.py
+// cost up to time step t: steps + moves + 5 * collisions, like calculate_cost() in environment_8.py
 function countCost(episode, t) {
   return TIME_COST * t + MOVE_COST * countMoves(episode, t) + COLLISION_COST * countCollisions(episode, t);
 }
@@ -184,7 +240,16 @@ function situationLabel(item) {
   const bMoves = countMoves(b, bSteps);
   const qCost = countCost(q, qSteps);
   const bCost = countCost(b, bSteps);
-  return "A " + key.slice(0, 3) + " | B " + key.slice(3) +
+  // 3 dirt flags per room: rooms A, B (8 x 8) or A, B, C, D (16 x 16)
+  const roomNames = "ABCD";
+  let rooms = "";
+  for (let i = 0; i < key.length / 3; i++) {
+    if (i > 0) {
+      rooms += " | ";
+    }
+    rooms += roomNames[i] + " " + key.slice(3 * i, 3 * i + 3);
+  }
+  return rooms +
     " · Q " + qSteps + " steps / " + qMoves + " moves / cost " + qCost +
     " · rule " + bSteps + " / " + bMoves + " / " + bCost;
 }
@@ -205,7 +270,7 @@ function Grid({ episode, t }) {
       const p = toPixels([row, col]);
       cells.push(
         <div key={row + "-" + col} className={walls[row][col] ? "cell wall" : "cell"}
-          style={{ left: p.x, top: p.y, width: CELL, height: CELL }} />
+          style={{ left: p.x, top: p.y, width: LAYOUT.cell, height: LAYOUT.cell }} />
       );
     }
   }
@@ -215,10 +280,10 @@ function Grid({ episode, t }) {
   for (let i = 0; i < REPLAY.dirt_cells.length; i++) {
     if (dirtStart[i] === 1) {
       const p = toPixels(REPLAY.dirt_cells[i]);
-      const pad = CELL * 0.18;
+      const pad = LAYOUT.cell * 0.18;
       dirtSquares.push(
         <div key={"dirt" + i} className={dirtNow[i] === 1 ? "dirt" : "dirt clean"}
-          style={{ left: p.x + pad, top: p.y + pad, width: CELL - 2 * pad, height: CELL - 2 * pad }} />
+          style={{ left: p.x + pad, top: p.y + pad, width: LAYOUT.cell - 2 * pad, height: LAYOUT.cell - 2 * pad }} />
       );
     }
   }
@@ -231,8 +296,8 @@ function Grid({ episode, t }) {
     for (let i = 0; i <= Math.min(t, episode.states.length - 1); i++) {
       // episode.states[i][0] is pos1, episode.states[i][1] is pos2
       const cell = episode.states[i][robot];
-      const x = (cell[1] + 0.5 + PATH_SHIFTS[robot]) * CELL;
-      const y = (cell[0] + 0.5 + PATH_SHIFTS[robot]) * CELL;
+      const x = (cell[1] + 0.5 + PATH_SHIFTS[robot]) * LAYOUT.cell;
+      const y = (cell[0] + 0.5 + PATH_SHIFTS[robot]) * LAYOUT.cell;
       points += x + "," + y + " ";
     }
     trails.push(
@@ -241,13 +306,14 @@ function Grid({ episode, t }) {
     );
 
     // the robot moves with a CSS transition, so it glides from cell to cell
-    const size = CELL * 0.62;
+    const size = LAYOUT.cell * LAYOUT.robot.size;
     const p = toPixels(state[robot]);
-    const offset = (CELL - size) / 2;
+    const offset = (LAYOUT.cell - size) / 2;
     robots.push(
       <div key={"robot" + robot} className="robot"
         style={{
           width: size, height: size, background: ROBOT_COLORS[robot],
+          fontSize: LAYOUT.robot.font, borderWidth: LAYOUT.robot.border, lineHeight: 1,
           transform: "translate(" + (p.x + offset) + "px, " + (p.y + offset) + "px)",
         }}>
         {robot + 1}
@@ -256,10 +322,10 @@ function Grid({ episode, t }) {
   }
 
   return (
-    <div className="grid" style={{ width: nCols * CELL + 4, height: nRows * CELL + 4 }}>
+    <div className="grid" style={{ width: nCols * LAYOUT.cell + 4, height: nRows * LAYOUT.cell + 4 }}>
       {cells}
       {dirtSquares}
-      <svg className="trail" width={nCols * CELL} height={nRows * CELL}>{trails}</svg>
+      <svg className="trail" width={nCols * LAYOUT.cell} height={nRows * LAYOUT.cell}>{trails}</svg>
       {robots}
     </div>
   );
@@ -268,19 +334,11 @@ function Grid({ episode, t }) {
 
 // ---------- 3D view, drawn with three.js ----------
 
-// inner wall column and furniture, same as WALL_COLUMN and FURNITURE in environment.py
-const WALL_COLUMN = 3;
-const FURNITURE = [
-  { name: "sofa", cells: [[2, 0], [2, 1]] },
-  { name: "table", cells: [[1, 4], [1, 5], [1, 6]] },
-  { name: "bed", cells: [[4, 5], [4, 6]] },
-];
+// inner walls and furniture come from LAYOUT (see LAYOUTS at the top)
 // wall height (1 = one grid cell), cut low like a doll house so the robots stay visible
 const WALL_HEIGHT = 0.5;
 // camera at the start: where it stands, the point it looks at, field of view in degrees
 const CAMERA = { position: [2.6, 9.6, 8.6], target: [0, -0.3, 0.4], fov: 40 };
-// all open 3D views, they share one camera position
-const openScenes = [];
 
 
 // fixed random numbers (mulberry32), so the wood looks the same on every load
@@ -644,6 +702,8 @@ function createRoomScene(container) {
   const nCols = walls[0].length;
   const halfW = nCols / 2;
   const halfD = nRows / 2;
+  // lights, fog, ground and camera were tuned for 8 x 8, the 16 x 16 apartment gets them twice as large
+  const scale = nCols / 8;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -657,34 +717,35 @@ function createRoomScene(container) {
   // page colour behind the apartment, it follows the light or dark theme, the ground fades into it
   const pageColor = new THREE.Color().setStyle(getComputedStyle(container).backgroundColor);
   scene.background = pageColor;
-  scene.fog = new THREE.Fog(pageColor, 22, 45);
+  scene.fog = new THREE.Fog(pageColor, 22 * scale, 45 * scale);
 
-  const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100 * scale);
   const controls = new window.OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
+  // scroll zooms towards the point under the mouse (e.g. room A), not towards the centre of the apartment
+  controls.zoomToCursor = true;
   controls.dampingFactor = 0.08;
 
   // light: sky and ground fill light, warm sun with soft shadows, lamp light in each room
   scene.add(new THREE.HemisphereLight("#ffffff", "#b8a48e", 1.5));
   const sun = new THREE.DirectionalLight("#fff3e2", 2.6);
-  sun.position.set(4, 10, 6);
+  sun.position.set(4 * scale, 10 * scale, 6 * scale);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -7;
-  sun.shadow.camera.right = 7;
-  sun.shadow.camera.top = 7;
-  sun.shadow.camera.bottom = -7;
+  sun.shadow.camera.left = -7 * scale;
+  sun.shadow.camera.right = 7 * scale;
+  sun.shadow.camera.top = 7 * scale;
+  sun.shadow.camera.bottom = -7 * scale;
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = 30;
+  sun.shadow.camera.far = 30 * scale;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   scene.add(sun);
-  const lampA = new THREE.PointLight("#ffd9a8", 3, 7, 2);
-  lampA.position.set(worldX(1), 2.3, worldZ(4));
-  scene.add(lampA);
-  const lampB = new THREE.PointLight("#ffd9a8", 3, 7, 2);
-  lampB.position.set(worldX(5.5), 2.3, worldZ(4));
-  scene.add(lampB);
+  for (let i = 0; i < LAYOUT.lamps.length; i++) {
+    const lamp = new THREE.PointLight("#ffd9a8", 3, 7, 2);
+    lamp.position.set(worldX(LAYOUT.lamps[i][1]), 2.3, worldZ(LAYOUT.lamps[i][0]));
+    scene.add(lamp);
+  }
 
   const materials = {
     wall: new THREE.MeshStandardMaterial({ color: "#ece7df", roughness: 0.92 }),
@@ -707,7 +768,7 @@ function createRoomScene(container) {
   };
 
   // ground around the apartment and the wooden floor
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), materials.ground);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60 * scale, 60 * scale), materials.ground);
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.02;
   ground.receiveShadow = true;
@@ -723,13 +784,13 @@ function createRoomScene(container) {
   floor.receiveShadow = true;
   scene.add(floor);
 
-  // rug in the lower part of room A
+  // rug, its place and size come from LAYOUT
   const rug = new THREE.Mesh(
-    new THREE.PlaneGeometry(WALL_COLUMN - 0.5, 2.6),
+    new THREE.PlaneGeometry(LAYOUT.rug.width, LAYOUT.rug.depth),
     new THREE.MeshStandardMaterial({ map: makeRugTexture(THREE), roughness: 1 })
   );
   rug.rotation.x = -Math.PI / 2;
-  rug.position.set((worldX(0) + worldX(WALL_COLUMN - 1)) / 2, 0.003, worldZ(5));
+  rug.position.set(worldX(LAYOUT.rug.col), 0.003, worldZ(LAYOUT.rug.row));
   rug.receiveShadow = true;
   scene.add(rug);
 
@@ -749,7 +810,9 @@ function createRoomScene(container) {
   );
   scene.add(gridLines);
 
-  // walls: one block per wall cell of the inner wall, thin walls around the apartment
+  // walls: one block per wall cell of the inner walls, thin walls around the apartment
+  const wallColumn = LAYOUT.wallColumn;
+  const wallRow = LAYOUT.wallRow;
   const wallSides = [materials.wall, materials.wall, materials.wallTop, materials.wall, materials.wall, materials.wall];
   function addWall(width, depth, x, z) {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, WALL_HEIGHT, depth), wallSides);
@@ -764,8 +827,15 @@ function createRoomScene(container) {
   addWall(thickness, nRows, -halfW - thickness / 2, 0);
   addWall(thickness, nRows, halfW + thickness / 2, 0);
   for (let row = 0; row < nRows; row++) {
-    if (walls[row][WALL_COLUMN]) {
-      addWall(1, 1, worldX(WALL_COLUMN), worldZ(row));
+    if (walls[row][wallColumn]) {
+      addWall(1, 1, worldX(wallColumn), worldZ(row));
+    }
+  }
+  if (wallRow >= 0) {
+    for (let col = 0; col < nCols; col++) {
+      if (walls[wallRow][col] && col !== wallColumn) {
+        addWall(1, 1, worldX(col), worldZ(wallRow));
+      }
     }
   }
   // white skirting boards along the outer walls
@@ -774,19 +844,29 @@ function createRoomScene(container) {
   addBox(THREE, scene, 0.03, 0.08, nRows, -halfW + 0.015, 0, 0, materials.skirting);
   addBox(THREE, scene, 0.03, 0.08, nRows, halfW - 0.015, 0, 0, materials.skirting);
 
-  // door in the free cell of the inner wall, its leaf open against the wall
+  // door in every free cell of the inner walls, its leaf open against the wall
+  const leafHeight = WALL_HEIGHT - 0.02;
   for (let row = 0; row < nRows; row++) {
-    if (!walls[row][WALL_COLUMN]) {
-      const x = worldX(WALL_COLUMN);
+    if (!walls[row][wallColumn]) {
+      const x = worldX(wallColumn);
       const z = worldZ(row);
-      addBox(THREE, scene, 0.05, WALL_HEIGHT - 0.02, 0.9, x + 0.53, 0, z - 0.5 - 0.46, materials.door);
+      addBox(THREE, scene, 0.05, leafHeight, 0.9, x + 0.53, 0, z - 0.5 - 0.46, materials.door);
+    }
+  }
+  if (wallRow >= 0) {
+    for (let col = 0; col < nCols; col++) {
+      if (!walls[wallRow][col]) {
+        const x = worldX(col);
+        const z = worldZ(wallRow);
+        addBox(THREE, scene, 0.9, leafHeight, 0.05, x - 0.5 - 0.46, 0, z + 0.53, materials.door);
+      }
     }
   }
 
   // furniture: every blocked cell outside the inner wall
   const furnitureCells = {};
-  for (let i = 0; i < FURNITURE.length; i++) {
-    const piece = FURNITURE[i];
+  for (let i = 0; i < LAYOUT.furniture.length; i++) {
+    const piece = LAYOUT.furniture[i];
     // a piece is drawn only if all its cells are blocked in the replay data
     let allBlocked = true;
     for (let j = 0; j < piece.cells.length; j++) {
@@ -825,7 +905,7 @@ function createRoomScene(container) {
   }
   for (let row = 0; row < nRows; row++) {
     for (let col = 0; col < nCols; col++) {
-      const isOther = walls[row][col] && col !== WALL_COLUMN && !furnitureCells[row + "-" + col];
+      const isOther = walls[row][col] && col !== wallColumn && row !== wallRow && !furnitureCells[row + "-" + col];
       if (isOther) {
         const group = new THREE.Group();
         buildCupboard(THREE, group, 1, 1, materials);
@@ -916,35 +996,14 @@ function createRoomScene(container) {
 
   // camera limits: not under the floor, not too close, not too far
   controls.minDistance = 2;
-  controls.maxDistance = 28;
+  controls.maxDistance = 28 * scale;
   controls.maxPolarAngle = Math.PI * 0.47;
 
-  // the view that the user drags moves the camera of the other view too
-  const self = {};
-  controls.addEventListener("start", function () {
-    self.isDriver = true;
-    for (let i = 0; i < openScenes.length; i++) {
-      if (openScenes[i] !== self) {
-        openScenes[i].isDriver = false;
-      }
-    }
-  });
+  // each panel has its own camera, so zooming or turning one panel leaves the other as it is
+  // redraw after every camera change: a scroll zoom moves the camera inside the wheel event, not in animate()
   controls.addEventListener("change", function () {
-    if (!self.isDriver) {
-      return;
-    }
-    for (let i = 0; i < openScenes.length; i++) {
-      if (openScenes[i] !== self) {
-        openScenes[i].copyCamera(camera, controls.target);
-      }
-    }
-  });
-
-  function copyCamera(otherCamera, otherTarget) {
-    camera.position.copy(otherCamera.position);
-    controls.target.copy(otherTarget);
     wake(50);
-  }
+  });
 
   // a frame is drawn only while something moves, this saves the laptop battery
   let drawUntil = 0;
@@ -1053,23 +1112,17 @@ function createRoomScene(container) {
     renderer.dispose();
     renderer.forceContextLoss();
     container.removeChild(renderer.domElement);
-    const index = openScenes.indexOf(self);
-    if (index >= 0) {
-      openScenes.splice(index, 1);
-    }
   }
 
-  camera.position.set(CAMERA.position[0], CAMERA.position[1], CAMERA.position[2]);
-  controls.target.set(CAMERA.target[0], CAMERA.target[1], CAMERA.target[2]);
+  camera.position.set(CAMERA.position[0] * scale, CAMERA.position[1] * scale, CAMERA.position[2] * scale);
+  controls.target.set(CAMERA.target[0] * scale, CAMERA.target[1] * scale, CAMERA.target[2] * scale);
   camera.fov = CAMERA.fov;
   camera.updateProjectionMatrix();
   controls.update();
   frameId = requestAnimationFrame(animate);
-  self.isDriver = false;
+  const self = {};
   self.showEpisode = showEpisode;
-  self.copyCamera = copyCamera;
   self.dispose = dispose;
-  openScenes.push(self);
   return self;
 }
 
@@ -1147,15 +1200,12 @@ function Panel({ title, episode, t, maxSteps, maxMoves, maxCost, show3d, moveMs 
 }
 
 
-function App() {
+function App({ show3d, setShow3d }) {
   const episodes = REPLAY.episodes;
   // start with all dirt, the last situation in env.dirt_situations
   const [index, setIndex] = useState(episodes.length - 1);
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
-  // 2D grid or 3D apartment
-  const [show3d, setShow3d] = useState(false);
 
   const item = episodes[index];
   const qSteps = item.q_learning.states.length - 1;
@@ -1165,9 +1215,8 @@ function App() {
   // the same scale for both panels, so the bars can be compared
   const maxMoves = Math.max(countMoves(item.q_learning, qSteps), countMoves(item.baseline, bSteps), 1);
   const maxCost = Math.max(countCost(item.q_learning, qSteps), countCost(item.baseline, bSteps), 1);
-  const stepMs = BASE_MS / speed;
   // glide time of the robots, the same as --step-ms of the 2D view, no gliding if the system asks for less motion
-  let moveMs = playing ? stepMs : 150;
+  let moveMs = playing ? STEP_MS : 150;
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
     moveMs = 0;
   }
@@ -1181,9 +1230,9 @@ function App() {
       setPlaying(false);
       return;
     }
-    const timer = setTimeout(function () { setT(t + 1); }, stepMs);
+    const timer = setTimeout(function () { setT(t + 1); }, STEP_MS);
     return function () { clearTimeout(timer); };
-  }, [playing, t, lastT, stepMs]);
+  }, [playing, t, lastT]);
 
   // keyboard: space = play or pause, arrows = one step back or forward
   useEffect(function () {
@@ -1238,8 +1287,8 @@ function App() {
   }
 
   const presetButtons = [];
-  for (let i = 0; i < PRESETS.length; i++) {
-    const preset = PRESETS[i];
+  for (let i = 0; i < LAYOUT.presets.length; i++) {
+    const preset = LAYOUT.presets[i];
     const isOn = dirtKey(item.dirt) === preset.dirt;
     presetButtons.push(
       <button key={preset.dirt} className={isOn ? "on" : ""} onClick={function () { choosePreset(preset.dirt); }}>
@@ -1248,18 +1297,8 @@ function App() {
     );
   }
 
-  const speedButtons = [];
-  for (let i = 0; i < SPEEDS.length; i++) {
-    const value = SPEEDS[i];
-    speedButtons.push(
-      <button key={value} className={value === speed ? "on" : ""} onClick={function () { setSpeed(value); }}>
-        {value}x
-      </button>
-    );
-  }
-
   return (
-    <div style={{ "--step-ms": (playing ? stepMs : 150) + "ms" }}>
+    <div style={{ "--step-ms": (playing ? STEP_MS : 150) + "ms" }}>
       <div className="controls">
         {presetButtons}
         <select value={index} aria-label="dirt situation"
@@ -1272,7 +1311,6 @@ function App() {
         <button onClick={function () { stepBy(-1); }} aria-label="one step back">◀</button>
         <button onClick={function () { stepBy(1); }} aria-label="one step forward">▶</button>
         <button onClick={function () { chooseSituation(index); }}>↺ Restart</button>
-        {speedButtons}
       </div>
       <div className="timeline">
         <span>t = {t}</span>
@@ -1285,7 +1323,7 @@ function App() {
         <button className={show3d ? "on" : ""} onClick={function () { setShow3d(true); }}>3D</button>
       </div>
       <div className="panels">
-        <Panel title="Q-learning" episode={item.q_learning} t={t} maxSteps={lastT} maxMoves={maxMoves} maxCost={maxCost}
+        <Panel title={LAYOUT.qTitle} episode={item.q_learning} t={t} maxSteps={lastT} maxMoves={maxMoves} maxCost={maxCost}
           show3d={show3d} moveMs={moveMs} />
         <Panel title="Nearest-dirt rule" episode={item.baseline} t={t} maxSteps={lastT} maxMoves={maxMoves} maxCost={maxCost}
           show3d={show3d} moveMs={moveMs} />
@@ -1295,11 +1333,43 @@ function App() {
 }
 
 
+// two buttons on top: tabular (8 x 8) and semi-gradient (16 x 16), a button without data file is greyed out
+function Root() {
+  const first = LAYOUTS.tabular.data !== null ? "tabular" : "gradient";
+  const [name, setName] = useState(first);
+  // 2D grid or 3D apartment, kept when the apartment is switched
+  const [show3d, setShow3d] = useState(false);
+  chooseLayout(name);
+
+  const layoutButtons = [];
+  const names = ["tabular", "gradient"];
+  for (let i = 0; i < names.length; i++) {
+    const value = names[i];
+    const isMissing = LAYOUTS[value].data === null;
+    layoutButtons.push(
+      <button key={value} className={value === name ? "on" : ""} disabled={isMissing}
+        title={isMissing ? "data/replay_data_" + value + ".js was not found, run save_replay() first" : ""}
+        onClick={function () { setName(value); }}>
+        {LAYOUTS[value].button}
+      </button>
+    );
+  }
+
+  // key = name: a new App (own time step, situation, 3D scene) for each apartment
+  return (
+    <div>
+      <div className="controls">{layoutButtons}</div>
+      <App key={name} show3d={show3d} setShow3d={setShow3d} />
+    </div>
+  );
+}
+
+
 const root = ReactDOM.createRoot(document.getElementById("root"));
-if (typeof REPLAY === "undefined") {
-  root.render(<p>replay_data.js was not found. Run save_replay() in the notebook first, then reload this page.</p>);
+if (LAYOUTS.tabular.data === null && LAYOUTS.gradient.data === null) {
+  root.render(<p>data/replay_data_tabular.js and data/replay_data_gradient.js were not found. Run save_replay() in the notebook first, then reload this page.</p>);
 } else {
-  root.render(<App />);
+  root.render(<Root />);
 }
 </script>
 </body>

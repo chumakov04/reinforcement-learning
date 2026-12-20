@@ -4,7 +4,6 @@ plot_distance_map draws one BFS distance map from make_distance_maps() in baseli
 """
 import numpy as np
 from matplotlib.patches import Rectangle
-from environment import SHAPE
 
 
 def plot_distance_map(ax, env, distances, target, title):
@@ -18,13 +17,15 @@ def plot_distance_map(ax, env, distances, target, title):
         target: Dirt cell (row, col) the distances belong to.
         title: Title of the plot.
     """
+    # grid size from the walls array, so any apartment size works
+    n_rows, n_cols = env.walls.shape
     # walls are np.inf, hide them so the colours only cover reachable cells
     ax.imshow(np.ma.masked_where(env.walls, distances), cmap = "viridis_r")
     # walls in grey on top
     ax.imshow(np.ma.masked_where(~env.walls, env.walls), cmap = "Greys", vmin = 0, vmax = 1.5)
     max_distance = np.max(distances[~env.walls])
-    for row in range(SHAPE[0]):
-        for col in range(SHAPE[1]):
+    for row in range(n_rows):
+        for col in range(n_cols):
             if not env.walls[row, col]:
                 # far cells are dark, so their number is white
                 if distances[row, col] > max_distance / 2:
@@ -37,5 +38,5 @@ def plot_distance_map(ax, env, distances, target, title):
     row, col = target
     ax.add_patch(Rectangle((col - 0.5, row - 0.5), 1, 1, fill = False, edgecolor = "red", linewidth = 2.5))
     ax.set_title(title)
-    ax.set_xticks(range(SHAPE[1]))
-    ax.set_yticks(range(SHAPE[0]))
+    ax.set_xticks(range(n_cols))
+    ax.set_yticks(range(n_rows))

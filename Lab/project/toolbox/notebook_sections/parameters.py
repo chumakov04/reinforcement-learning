@@ -3,9 +3,9 @@ Helpers for the Varying parameters section
 """
 import numpy as np
 import matplotlib.pyplot as plt
-from q_learning import q_learning
-from evaluation import evaluate_seeds
-from sections.drawing import moving_average
+from q_learning.q_learning import q_learning
+from q_learning.evaluation import evaluate_seeds
+from notebook_sections.drawing import moving_average
 
 
 def train_per_value(env, n_episodes, name, values, seed = 0):

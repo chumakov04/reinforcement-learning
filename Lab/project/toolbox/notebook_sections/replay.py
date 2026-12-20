@@ -1,10 +1,10 @@
 """
 Helpers for the Interactive greedy episode (Results section)
-record_episode and save_replay write the episodes of both policies to replay_data.js for replay.html.
+record_episode and save_replay write the episodes of both policies to replay_data_tabular.js or replay_data_gradient.js for replay.html.
 """
 import os
 import json
-from environment import MOVES
+from q_learning.environment_8 import MOVES
 
 
 def record_episode(env, choose_action, dirt):
@@ -47,7 +47,7 @@ def record_episode(env, choose_action, dirt):
     return episode
 
 
-def save_replay(env, q_policy, base_policy, situations, folder):
+def save_replay(env, q_policy, base_policy, situations, folder, name):
     """
 
     Developed with Claude Opus 5.5
@@ -59,7 +59,8 @@ def save_replay(env, q_policy, base_policy, situations, folder):
         q_policy: Greedy Q-learning policy, state -> joint action.
         base_policy: Baseline policy, state -> joint action.
         situations: List of dirt situations to record, e.g. env.dirt_situations.
-        folder: Folder of replay.html, the data is saved there as replay_data.js.
+        folder: Folder of replay.html, the data is saved there.
+        name: "tabular" or "gradient", gives the file replay_data_<name>.js and the variable REPLAY_<NAME> in it.
 
     Returns:
         filename: Path of the saved file.
@@ -80,9 +81,10 @@ def save_replay(env, q_policy, base_policy, situations, folder):
     os.makedirs(folder, exist_ok = True)
     # a .js file and not a .json file: a page opened by double click may load a script,
     # but the browser blocks it from reading a .json file next to it
-    filename = os.path.join(folder, "replay_data.js")
+    filename = os.path.join(folder, "replay_data_" + name + ".js")
     with open(filename, "w") as f:
-        f.write("const REPLAY = ")
+        # e.g. const REPLAY_TABULAR = {...};, one variable per apartment, so replay.html can load both files
+        f.write("const REPLAY_" + name.upper() + " = ")
         json.dump(replay, f)
         f.write(";\n")
     return filename

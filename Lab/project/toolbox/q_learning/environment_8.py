@@ -128,7 +128,7 @@ def draw_dirt_cells(walls, n_per_room = 3, seed = 42):
     return tuple(dirt_cells)
 
 
-def print_grid(walls, dirt_cells, state):
+def print_grid(walls, dirt_cells, state, furniture):
     """
     Prints the grid: '#' wall, 'F' furniture, '.' free cell, '*' dirt, '1' and '2' robots.
 
@@ -136,11 +136,12 @@ def print_grid(walls, dirt_cells, state):
         walls: Boolean array of SHAPE, True where a wall is.
         dirt_cells: Tuple of all dirt cells.
         state: Tuple (pos1, pos2, dirt).
+        furniture: Tuple of furniture cells, printed as 'F'.
     """
     pos1, pos2, dirt = state
     # '#' where walls is True, '.' everywhere else
     grid = np.where(walls, "#", ".")
-    for cell in FURNITURE:
+    for cell in furniture:
         grid[cell] = "F"
     for i in range(len(dirt_cells)):
         # dirt[i] == 1 means dirt cell i is still dirty
@@ -170,10 +171,13 @@ def move_robot(walls, pos, a):
     row_change, col_change = MOVES[a]
     new_row = row + row_change
     new_col = col + col_change
-    # outer walls = grid border, checked first: walls[-1, col] would read the last row
-    inside = 0 <= new_row < SHAPE[0] and 0 <= new_col < SHAPE[1]
+    # grid size from the walls array, so any apartment size works
+    n_rows, n_cols = walls.shape
+    # outer walls = grid border, checked first
+    # wnegative index like walls[-1, col] would wrap around to the last row
+    inside = 0 <= new_row < n_rows and 0 <= new_col < n_cols
     if not inside or walls[new_row, new_col]:
-        # bump: stay in place
+        # bump thus stay in place
         return pos, True
     return (new_row, new_col), False
 
@@ -281,8 +285,8 @@ def create_dirt_situations(n_cells):
 
 class CleaningEnv:
     """
-    Two cleaning robots in an apartment with two rooms, steered by one central agent.
-    The 8x8 grid with all 6 dirt cells looks as follows:
+    Two cleaning robots in an apartment with two rooms, coordinated by one central agent.
+    The 8 by 8 grid with all 6 dirt cells:
     . * . # . . * .
     . . . # F F F .
     F F . # . . . .
@@ -306,6 +310,9 @@ class CleaningEnv:
         # 5 actions per robot -> 5 * 5 = 25 joint actions
         self.nA = len(MOVES) * len(MOVES)
         self.max_steps = max_steps
+        # dock and furniture, kept in the env so a larger apartment can set its own
+        self.start = START
+        self.furniture = FURNITURE
 
     def reset(self, dirt = None):
         """
@@ -321,7 +328,7 @@ class CleaningEnv:
             # training: random dirt situation
             i = np.random.randint(len(self.dirt_situations))
             dirt = self.dirt_situations[i]
-        self.state = (START[0], START[1], tuple(dirt))
+        self.state = (self.start[0], self.start[1], tuple(dirt))
         # time step counter of the episode
         self.t = 0
         return self.state
@@ -369,6 +376,6 @@ class CleaningEnv:
 
     def render(self):
         """
-        Prints the current state, uses the print_grid() helper function above.
+        Prints the current state, uses the print_grid() helper function.
         """
-        print_grid(self.walls, self.dirt_cells, self.state)
+        print_grid(self.walls, self.dirt_cells, self.state, self.furniture)

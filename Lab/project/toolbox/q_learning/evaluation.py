@@ -5,7 +5,7 @@ calculate_cost, summarize and evaluate_seeds turn the results into costs and sum
 """
 import numpy as np
 import pandas as pd
-from environment import TIME_COST, MOVE_COST, COLLISION_COST
+from q_learning.environment_8 import TIME_COST, MOVE_COST, COLLISION_COST
 
 
 def make_greedy_policy(Q):
