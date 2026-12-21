@@ -69,7 +69,7 @@ def save_replay(env, q_policy, base_policy, situations, folder, name):
     for dirt in situations:
         episodes.append({
             "dirt": dirt,
-            "tabular": record_episode(env, q_policy, dirt),
+            "q_learning": record_episode(env, q_policy, dirt),
             "baseline": record_episode(env, base_policy, dirt),
         })
     replay = {

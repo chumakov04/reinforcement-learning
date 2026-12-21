@@ -10,12 +10,12 @@ from notebook_sections.drawing import moving_average
 
 def train_per_value(env, n_episodes, name, values, seed = 0):
     """
-    Trains one Q-table for every value of one tabular parameter, all other settings stay the same.
+    Trains one Q-table for every value of one q_learning parameter, all other settings stay the same.
 
     Args:
         env: CleaningEnv.
         n_episodes: Number of training episodes per value.
-        name: Name of the tabular argument to vary, "alpha" or "epsilon".
+        name: Name of the q_learning argument to vary, "alpha" or "epsilon".
         values: List of values to try, e.g. [0.1, 0.3, 0.5].
         seed: Seed used for every value.
 
@@ -29,7 +29,7 @@ def train_per_value(env, n_episodes, name, values, seed = 0):
     for value in values:
         # same seed for every value, so only the parameter changes
         np.random.seed(seed)
-        # e.g. {"alpha": 0.3} is passed on as tabular(env, n_episodes, alpha = 0.3)
+        # e.g. {"alpha": 0.3} is passed on as q_learning(env, n_episodes, alpha = 0.3)
         setting = {name: value}
         Q, episode_lengths, episode_rewards = q_learning(env, n_episodes, **setting)
         Qs.append(Q)
