@@ -7,7 +7,7 @@ get_features describes the state after it with 4 numbers x(s') = [bias, dirt lef
 """
 import sys
 import numpy as np
-from q_learning.environment_8 import MOVES, WAIT, move_robots, clean_dirt, calculate_reward
+from tabular.environment_8 import MOVES, WAIT, move_robots, clean_dirt, calculate_reward
 
 FEATURE_NAMES = ("bias", "dirt left", "total route", "longest route")
 

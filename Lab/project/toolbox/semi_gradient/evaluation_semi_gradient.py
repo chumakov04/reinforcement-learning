@@ -5,7 +5,7 @@ rollout, evaluate and summarize are reused from evaluation.py.
 """
 import numpy as np
 import pandas as pd
-from q_learning.evaluation import evaluate, summarize
+from tabular.evaluation import evaluate, summarize
 from semi_gradient.q_learning_semi_gradient import without_wait_wait, make_q_function
 
 

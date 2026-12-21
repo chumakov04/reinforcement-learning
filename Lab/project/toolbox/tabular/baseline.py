@@ -5,7 +5,7 @@ Distances are real walking distances around the wall and through the door, found
 """
 from collections import deque
 import numpy as np
-from q_learning.environment_8 import MOVES, UP, RIGHT, DOWN, LEFT, WAIT, move_robot
+from tabular.environment_8 import MOVES, UP, RIGHT, DOWN, LEFT, WAIT, move_robot
 
 # 4 moving actions
 DIRECTIONS = (UP, RIGHT, DOWN, LEFT)
@@ -137,3 +137,19 @@ def baseline_action(walls, state, distance_maps):
     # joint action a = 5 * a1 + a2, env.step() splits it back with // and %
     action = len(MOVES) * a1 + a2
     return action
+
+
+def make_baseline_policy(walls, distance_maps):
+    """
+    Turns the nearest-dirt rule into a policy function.
+
+    Args:
+        walls: Boolean array, True on walls and furniture.
+        distance_maps: List of BFS distance maps from make_distance_maps().
+
+    Returns:
+        policy: Function that maps state -> joint action.
+    """
+    def policy(state):
+        return baseline_action(walls, state, distance_maps)
+    return policy

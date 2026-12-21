@@ -3,7 +3,7 @@ Larger apartment for the semi-gradient Q-learning section with 16 by 16 grid, 4 
 Only the layout is new, step(), reset() and render() are inherited from CleaningEnv in environment_8.py.
 """
 import numpy as np
-from q_learning.environment_8 import MOVES, CleaningEnv, create_dirt_situations
+from tabular.environment_8 import MOVES, CleaningEnv, create_dirt_situations
 
 # layout
 # 16x16 grid, cell = (row, col), row 0 is the top

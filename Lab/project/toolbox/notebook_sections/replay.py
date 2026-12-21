@@ -4,7 +4,7 @@ record_episode and save_replay write the episodes of both policies to replay_dat
 """
 import os
 import json
-from q_learning.environment_8 import MOVES
+from tabular.environment_8 import MOVES
 
 
 def record_episode(env, choose_action, dirt):
@@ -69,7 +69,7 @@ def save_replay(env, q_policy, base_policy, situations, folder, name):
     for dirt in situations:
         episodes.append({
             "dirt": dirt,
-            "q_learning": record_episode(env, q_policy, dirt),
+            "tabular": record_episode(env, q_policy, dirt),
             "baseline": record_episode(env, base_policy, dirt),
         })
     replay = {

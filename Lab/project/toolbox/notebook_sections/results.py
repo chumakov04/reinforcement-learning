@@ -5,8 +5,8 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
-from q_learning.environment_8 import MOVES, TIME_COST, MOVE_COST, COLLISION_COST
-from q_learning.evaluation import rollout, calculate_cost, summarize
+from tabular.environment_8 import MOVES, TIME_COST, MOVE_COST, COLLISION_COST
+from tabular.evaluation import rollout, calculate_cost, summarize
 from notebook_sections.drawing import ROBOT_COLORS, draw_dirt, plot_moving_average
 
 # small sideways shift of each path, so the two paths stay visible where they overlap

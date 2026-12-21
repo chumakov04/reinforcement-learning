@@ -6,7 +6,7 @@ The linear q-function gives a value to every state, so the values are calculated
 """
 import numpy as np
 import matplotlib.pyplot as plt
-from q_learning.environment_8 import MOVES
+from tabular.environment_8 import MOVES
 from semi_gradient.q_learning_semi_gradient import without_wait_wait
 from notebook_sections.drawing import ROBOT_COLORS, draw_dirt
 from notebook_sections.policy import draw_arrows

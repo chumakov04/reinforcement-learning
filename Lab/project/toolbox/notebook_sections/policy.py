@@ -5,7 +5,7 @@ The colour of a cell is V(s) = max_a Q(s, a), the arrow is robot 1's part of the
 """
 import numpy as np
 import matplotlib.pyplot as plt
-from q_learning.environment_8 import SHAPE, MOVES, WAIT
+from tabular.environment_8 import SHAPE, MOVES, WAIT
 from notebook_sections.drawing import ROBOT_COLORS, draw_dirt
 
 
