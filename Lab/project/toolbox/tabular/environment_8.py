@@ -63,7 +63,7 @@ def add_furniture(walls):
 
 def get_free_cells(walls):
     """
-    Lists all cells where dirt may lie: no wall, no robot start, no door.
+    Lists all cells where dirt may lie, s.t. no wall, no furniture, no robot start, no door.
 
     Args:
         walls: Boolean array of SHAPE, True where a wall is.
@@ -291,9 +291,9 @@ class CleaningEnv:
     . . . # F F F .
     F F . # . . . .
     . . . . . . . .
-    . . * # . F F .
-    . * . # . . * .
-    . . . # . * . .
+    . . . # . F F .
+    * * . # . . . *
+    . . . # . . * .
     1 2 . # . . . .
     1 and 2 are the robots at the dock, * is dirt, F is furniture, # is the wall with the door in row 3.
     State: (pos1, pos2, dirt), dirt is a tuple of 0/1 flags for the 6 dirt cells.
@@ -303,9 +303,9 @@ class CleaningEnv:
 
     def __init__(self, max_steps = 100, n_per_room = 3, seed = 42):
         self.walls = create_walls()
-        self.dirt_cells = draw_dirt_cells(self.walls, n_per_room, seed)
-        # furniture is added after the dirt is drawn, so the 6 dirt cells stay the same
+        # furniture is added before the dirt is drawn, so no dirt lies under furniture
         self.walls = add_furniture(self.walls)
+        self.dirt_cells = draw_dirt_cells(self.walls, n_per_room, seed)
         self.dirt_situations = create_dirt_situations(len(self.dirt_cells))
         # 5 actions per robot -> 5 * 5 = 25 joint actions
         self.nA = len(MOVES) * len(MOVES)

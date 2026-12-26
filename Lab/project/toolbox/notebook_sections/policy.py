@@ -21,7 +21,7 @@ def get_value_table(Q, other_pos, dirt):
     Returns:
         table: Array of SHAPE with V(s), np.nan where the state was never visited.
     """
-    # np.nan instead of 0 (Lab03), so a never visited cell stays white
+    # np.nan instead of 0, so a never visited cell stays white
     table = np.full(SHAPE, np.nan)
     # go through every state s in Q, keep only the slice with this robot 2 and this dirt
     for (pos1, pos2, state_dirt), action_values in Q.items():
