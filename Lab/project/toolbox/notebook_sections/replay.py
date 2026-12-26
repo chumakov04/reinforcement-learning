@@ -1,6 +1,7 @@
 """
 Helpers for the Interactive greedy episode (Results section)
 record_episode and save_replay write the episodes of both policies to replay_data_tabular.js or replay_data_gradient.js for replay.html.
+Developed with Claude Opus 5.5
 """
 import os
 import json
