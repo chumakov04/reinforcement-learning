@@ -8,7 +8,7 @@ from matplotlib.patches import Rectangle
 
 def plot_distance_map(ax, env, distances, target, title):
     """
-    Draws one BFS distance map: the number of moves from every cell to one dirt cell.
+    Draws one BFS distance map, s.t. the number of moves from every cell to one dirt cell.
 
     Args:
         ax: Matplotlib axis to draw on.

@@ -8,10 +8,7 @@ from tabular.environment_8 import MOVES
 
 
 def record_episode(env, choose_action, dirt):
-    """
-
-    Developed with Claude Opus 5.5
-
+    """´
     Plays one episode like rollout(), but also keeps the action of each robot in every step.
 
     Args:
@@ -32,7 +29,7 @@ def record_episode(env, choose_action, dirt):
         action = choose_action(state)
         state, _, done, info = env.step(action)
         states.append(state)
-        # split the joint action like env.step(): a = 5 * a1 + a2
+        # split the joint action like env.step(), s.t. a = 5 * a1 + a2
         a1 = int(action) // len(MOVES)
         a2 = int(action) % len(MOVES)
         actions.append((a1, a2))
@@ -49,16 +46,13 @@ def record_episode(env, choose_action, dirt):
 
 def save_replay(env, q_policy, base_policy, situations, folder, name):
     """
-
-    Developed with Claude Opus 5.5
-
-    Records Q-learning and baseline episodes and saves them for the replay page (replay.html).
+    Records Q-learning and baseline episodes and saves them for the replay.html.
 
     Args:
         env: CleaningEnv, gives walls and dirt_cells.
         q_policy: Greedy Q-learning policy, state -> joint action.
         base_policy: Baseline policy, state -> joint action.
-        situations: List of dirt situations to record, e.g. env.dirt_situations.
+        situations: List of dirt situations to record (env.dirt_situations).
         folder: Folder of replay.html, the data is saved there.
         name: "tabular" or "gradient", gives the file replay_data_<name>.js and the variable REPLAY_<NAME> in it.
 

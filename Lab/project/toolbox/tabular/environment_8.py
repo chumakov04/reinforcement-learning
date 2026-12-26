@@ -130,7 +130,7 @@ def draw_dirt_cells(walls, n_per_room = 3, seed = 42):
 
 def print_grid(walls, dirt_cells, state, furniture):
     """
-    Prints the grid: '#' wall, 'F' furniture, '.' free cell, '*' dirt, '1' and '2' robots.
+    Prints the grid, s.t. '#' wall, 'F' furniture, '.' free cell, '*' dirt, '1' and '2' robots.
 
     Args:
         walls: Boolean array of SHAPE, True where a wall is.
@@ -174,7 +174,7 @@ def move_robot(walls, pos, a):
     # grid size from the walls array, so any apartment size works
     n_rows, n_cols = walls.shape
     # outer walls = grid border, checked first
-    # wnegative index like walls[-1, col] would wrap around to the last row
+    # negative index like walls[-1, col] would wrap around to the last row
     inside = 0 <= new_row < n_rows and 0 <= new_col < n_cols
     if not inside or walls[new_row, new_col]:
         # bump thus stay in place
