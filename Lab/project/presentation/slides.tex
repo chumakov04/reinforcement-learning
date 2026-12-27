@@ -1,0 +1,550 @@
+\documentclass[aspectratio=169, 10pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{tikz}
+\graphicspath{{figures/}}
+
+\newcommand{\hint}[1]{{\footnotesize\color{gray}#1}}
+
+\definecolor{fhlilac}{RGB}{185,164,198}
+\definecolor{fhgray}{RGB}{50,50,50}
+\setbeamersize{text margin left=0.4cm, text margin right=0.4cm}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{headline}{}
+\setbeamertemplate{itemize items}[triangle]
+\setbeamertemplate{blocks}[default]
+\setbeamertemplate{section in toc}[ball]
+\setbeamercolor{section number projected}{bg=fhlilac!70!black, fg=white}
+\setbeamercolor{normal text}{fg=black}
+\setbeamercolor{structure}{fg=fhgray}
+\setbeamercolor{alerted text}{fg=fhgray}
+\setbeamercolor{item}{fg=fhlilac!50}
+\setbeamercolor{title}{bg=fhlilac, fg=fhgray}
+\setbeamercolor{subtitle}{fg=fhgray}
+\setbeamercolor{frametitle}{bg=fhlilac, fg=fhgray}
+\setbeamercolor{block title}{bg=fhlilac!50, fg=fhgray}
+\setbeamercolor{block body}{bg=fhlilac!20, fg=black}
+\setbeamercolor{section in toc}{fg=fhgray}
+\setbeamerfont{title}{size=\Large}
+\setbeamertemplate{title page}[default][colsep=0pt, rounded=false]
+
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip%
+  \hbox to \textwidth{\hskip-0.4cm%
+  \begin{tikzpicture}
+    \useasboundingbox (0,0) rectangle (\paperwidth, 39.5pt);
+    \fill[fhlilac] (0,0) rectangle (\paperwidth, 39.5pt);
+    \node[anchor=base west, inner sep=0, text=fhgray, font=\Large] at (0.3cm, 19.75pt) {\insertframetitle};
+    \node[anchor=base west, inner sep=0, text=fhgray, font=\footnotesize] at (0.3cm, 6pt) {\insertframesubtitle};
+    \node[anchor=north east, inner sep=0] at ([xshift=-9.8pt]\paperwidth, 36.25pt) {\includegraphics[height=21.75pt]{fh_owl.png}};
+  \end{tikzpicture}\hss}%
+  \vspace{2mm}%
+}
+
+\setbeamertemplate{footline}{%
+  \begin{beamercolorbox}[wd=\paperwidth, ht=6.1pt, dp=2.5pt, leftskip=0.1cm, rightskip=0.2cm]{frametitle}%
+    \fontsize{6}{7}\selectfont\insertshortauthor:\quad\textbf{\insertshorttitle}\hfill\textbf{\insertframenumber{} of \inserttotalframenumber}%
+  \end{beamercolorbox}%
+}
+
+\titlegraphic{\includegraphics[height=1.5cm]{fh_logo.png}}
+
+\title[Coordinating Two Cleaning Robots with Q-Learning]{Coordinating Two Cleaning Robots\texorpdfstring{\\}{ }with Q-Learning}
+\subtitle{Learned coordination vs.\ nearest-dirt rule}
+\author{Egor Chumakov}
+\institute[FH Salzburg]{Applied Reinforcement Learning (AISE-M 242457)\\Salzburg University of Applied Sciences}
+\date{13 January 2027}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+\section{Setup}
+
+\begin{frame}{Setup}{Question and scope}
+  \begin{block}{Question}
+    Does the learned coordination clean \textbf{faster} and with \textbf{fewer robot moves}?
+  \end{block}
+  \begin{columns}[c]
+    \begin{column}{0.58\textwidth}
+      \includegraphics[width=0.94\linewidth]{setup.png}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \textbf{Scope}
+      \begin{itemize}
+        \item one fixed apartment
+        \item fixed start at the charging dock
+        \item one central agent chooses a joint action
+        \item evaluation of Q-learning only
+        \item 1 cell per time step with a constant speed
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Environment}
+
+\begin{frame}[fragile]{Environment}{8 by 8 grid}
+  \begin{columns}[T]
+    \begin{column}{0.3\textwidth}
+\begin{verbatim}
+. * . # . . * .
+. . . # F F F .
+F F . # . . . .
+. . . . . . . .
+. . . # . F F .
+* * . # . . . *
+. . . # . . * .
+1 2 . # . . . .
+\end{verbatim}
+      \hint{\texttt{1} and \texttt{2} robots, \texttt{*} dirt, \texttt{F} furniture, \texttt{\#} wall}
+    \end{column}
+    \begin{column}{0.66\textwidth}
+      \begin{itemize}
+        \item \textbf{State} \texttt{(pos1, pos2, dirt)}, 0/1 flags of the 6 dirt cells $\Rightarrow 2^6 - 1 = 63$ dirt situations
+        \item \textbf{Action} each robot has 5 actions $\Rightarrow$ 25 joint actions, \mbox{\textbf{(a = 5 $\cdot$ a1 + a2)}}
+        \item \textbf{Episode} ends when clean or after 100 steps
+      \end{itemize}
+      \centering
+      \begin{tabular}{lr}
+        \toprule
+        event & reward \\
+        \midrule
+        dirt cell cleaned & $+10$ \\
+        each time step & $-1$ \\
+        each robot move & $-1$ \\
+        collision & $-5$ \\
+        \bottomrule
+      \end{tabular}\\[2mm]
+      $G = 10 \cdot k - \text{steps} - \text{moves} - 5 \cdot \text{collisions}$\\[1mm]
+      \hint{No discounting ($\gamma = 1$). $10 \cdot k$ is fixed by the start, so Q-learning minimises \textbf{steps + moves}}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Baseline}
+
+\begin{frame}{Baseline}{Nearest-dirt rule}
+  \begin{columns}[c]
+    \begin{column}{0.36\textwidth}
+      \begin{itemize}
+        \item each robot walks toward its \textbf{closest} remaining dirt cell
+        \item true walking distance, computed with breadth-first search
+        \item no learning, no coordination
+        \item[\textcolor{red}{$-$}] both robots can go for the same dirt
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.62\textwidth}
+      \includegraphics[width=\linewidth]{bfs_8.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Q-learning}
+
+\begin{frame}{Q-learning}{Off-policy TD control}
+  \[
+    Q(S,A) \leftarrow Q(S,A) + \alpha \Big[ \underbrace{\underbrace{R + \gamma \max_{a} Q(S',a)}_{\text{td target}} - Q(S,A)}_{\text{td error}} \Big]
+  \]
+  \begin{columns}[c]
+    \begin{column}{0.34\textwidth}
+      \begin{itemize}
+        \item $\alpha = 0.7$, $\varepsilon = 0.3$, $\gamma = 1$
+        \item 5 times (seeds 0--4) with 200{,}000 episodes each
+        \item seed 0: 52651 states visited
+      \end{itemize}
+      \vspace{2mm}
+      \hint{During training the agent still explores with $\varepsilon = 0.3$, so the curve ends around 22 steps (22.3 for seed 0). The fair comparison is the greedy only policy.}
+    \end{column}
+    \begin{column}{0.64\textwidth}
+      \includegraphics[width=\linewidth]{curve_8.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Results}
+
+\begin{frame}{Results}{Each Q-table is used greedily}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \centering
+      \textbf{Mean over 5 seeds}\\[2mm]
+      \begin{tabular}{lcc}
+        \toprule
+        & Q-learning & baseline \\
+        \midrule
+        success & 63.0 & 63.0 \\
+        steps & \textbf{14.9} & 17.6 \\
+        moves & \textbf{19.9} & 35.2 \\
+        collisions & 0.0 & 0.0 \\
+        cost & \textbf{34.8} & 52.9 \\
+        \bottomrule
+      \end{tabular}\\[1mm]
+      \hint{cost \texttt{steps + moves} (+5 per collision)}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \centering
+      \textbf{Compare with the baseline}\\[2mm]
+      \begin{tabular}{lc}
+        \toprule
+        faster & 28--32 \\
+        same steps & 11--21 \\
+        slower & 10--20 \\
+        fewer moves & 62 of 63 \\
+        lower cost & 62 of 63 \\
+        \bottomrule
+      \end{tabular}\\[1mm]
+      \hint{seeds 0--4}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Results}{Paths}
+  \begin{columns}[c]
+    \begin{column}{0.4\textwidth}
+      \includegraphics[width=\linewidth]{paths_8.png}
+    \end{column}
+    \begin{column}{0.56\textwidth}
+      \begin{itemize}
+        \item baseline: both robots walk to the \textbf{same} nearest dirt
+        \item Q-learning gives each robot \textbf{its own} dirt
+        \item keeps a robot that is not needed \textbf{waiting}
+      \end{itemize}
+      \vspace{3mm}
+      \centering
+      \begin{tabular}{lcc}
+        \toprule
+        & dirt only in room B & all dirt \\
+        \midrule
+        Q-learning & 20 / 20 & 20 / 30 \\
+        baseline & 19 / 38 & 28 / 56 \\
+        \bottomrule
+      \end{tabular}\\[1mm]
+      \hint{steps / moves, greedy policy of seed 0}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Results}{Interactive greedy episode}
+  \begin{columns}[c]
+    \begin{column}{0.6\textwidth}
+      \includegraphics[width=\linewidth, height=0.78\textheight, keepaspectratio]{replay_8.png}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \begin{itemize}
+        \item \texttt{replay/replay.html}
+        \item both policies (Q-learning and baseline)
+        \item draws the episode step by step
+      \end{itemize}
+      \vspace{3mm}
+      \hint{Record episodes, for browser to replay.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Results}{Q-table for specific dirt situations}
+  \centering
+  \includegraphics[width=0.8\textwidth]{start_q_8.png}\\[1mm]
+  \begin{columns}[T]
+    \begin{column}{0.45\textwidth}
+      dirt only in room B: \textbf{(WAIT, UP)} $= -20.0$\\
+      \hint{robot 1 stays at the dock, robot 2 goes}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      all dirt: \textbf{(UP, UP)} $= 10.0$\\
+      \hint{both robots leave the dock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Varying parameters}
+
+\begin{frame}{Varying parameters}{Learning rate}
+  \begin{columns}[c]
+    \begin{column}{0.56\textwidth}
+      \includegraphics[width=\linewidth]{alpha_curves.png}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \centering
+      \begin{tabular}{ccc}
+        \toprule
+        $\alpha$ & success & cost \\
+        \midrule
+        0.1 & 36 & 96.0 \\
+        0.3 & 63 & 35.5 \\
+        0.5 & 63 & 34.9 \\
+        0.7 & 63 & \textbf{34.8} \\
+        1.0 & 63 & 35.2 \\
+        \bottomrule
+      \end{tabular}\\[1mm]
+      \hint{one seed per $\alpha$, everything else as in the main run}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Learned greedy policy}
+
+\begin{frame}{Learned greedy policy}{Value map}
+  \centering
+  \includegraphics[width=0.78\textwidth]{value_map_8.png}\\[1mm]
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \begin{itemize}
+        \item robot 2 at the dock, one dirt left
+        \item colour $V(s) = \max_a Q(s,a)$
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \begin{itemize}
+        \item arrow: robot 1's next step, dot = WAIT
+        \item most arrows and dots follow the BFS distances, but not all
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Limitations of tabular Q-learning}
+
+\begin{frame}{Limitations of tabular Q-learning}{16 by 16 grid}
+  \begin{block}{}
+    Growing the apartment to 16 by 16 with 12 dirt cells makes tabular Q-learning \textbf{much slower to learn}
+  \end{block}
+  \begin{columns}[c]
+    \begin{column}{0.4\textwidth}
+      \small
+      \begin{itemize}
+        \item 12 dirt cells $\Rightarrow$ 4095 dirt situations
+        \item $\approx 176$ million states \\ \hint{against about 157 thousand on the \texttt{8 * 8} grid}
+        \item 500{,}000 episodes, about 25 minutes: \textbf{only 12.7 of 176 million states (roughly 7\,\%)} visited
+        \item greedy policy solves \textbf{only 3 of 4095}
+      \end{itemize}
+      \vspace{1mm}
+      \hint{Each state is learned separately: one more dirt cell is a new row, and nothing carries over to similar states that were never visited.}
+    \end{column}
+    \begin{column}{0.58\textwidth}
+      \includegraphics[width=\linewidth]{limitation-1.png}\\
+      \hint{test run, seed 0, 500{,}000 episodes}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Limitations of tabular Q-learning}{Curse of dimensionality}
+  \begin{block}{}
+    The number of states grows \textbf{exponentially} with the number of state variables
+  \end{block}
+  \[
+    \text{number of states} = \underbrace{c}_{\text{robot 1}} \cdot \underbrace{(c - 1)}_{\text{robot 2}} \cdot \underbrace{2^d}_{\text{dirt}}
+  \]
+  \centering
+  \hint{robot 1 on any of the $c$ free cells, robot 2 on any other cell, each of the $d$ dirt cells dirty or clean}\\[1mm]
+  \hint{\texttt{8 * 8}: $\approx 157$ thousand \qquad \texttt{16 * 16}: $208 \cdot 207 \cdot 2^{12} \approx 176$ million}\par
+  \raggedright
+  \vspace{3mm}
+  \begin{itemize}
+    \item filling the Q-table well enough for a good greedy policy needs \textbf{many more episodes} (and time) than 500{,}000
+    \item fix: \textbf{generalization}, replace the Q-table with a linear function of a few features, such as walking distances to the remaining dirt
+    \item all states share the \textbf{same few weights}, so an update in one state also \textbf{changes the values of similar states} that were never visited
+  \end{itemize}
+\end{frame}
+
+\section{Semi-gradient Q-learning}
+
+\begin{frame}{Semi-gradient Q-learning}{Setup}
+  \begin{columns}[c]
+    \begin{column}{0.52\textwidth}
+      \includegraphics[width=\linewidth]{bfs_16.png}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \centering
+      \small
+      \begin{tabular}{lcc}
+        \toprule
+        & tabular & semi-gradient \\
+        \midrule
+        grid & 8 by 8 & 16 by 16 \\
+        rooms & 2 & 4 \\
+        dirt cells & 6 & 12 \\
+        situations & 63 & 4095 \\
+        step limit & 100 & 200 \\
+        states & $\approx 157$ thousand & $\approx 176$ million \\
+        \bottomrule
+      \end{tabular}\\[2mm]
+      \hint{same robots, actions, reward and $\gamma = 1$}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Semi-gradient Q-learning}{Linear function instead of a Q-table}
+  \[
+    \hat q(s, a, \mathbf w) = r(s, a) + \gamma \, \mathbf w^\top \mathbf x(s'), \qquad \gamma = 1
+  \]
+  \[
+    \mathbf w \leftarrow \mathbf w + \alpha \Big[ \underbrace{\underbrace{R + \gamma \max_{a \neq (\text{WAIT}, \text{WAIT})} \hat q(S', a, \mathbf w)}_{\text{td target}} - \hat q(S, A, \mathbf w)}_{\text{td error}} \Big] \mathbf x(S')
+  \]
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \centering
+      \small
+      \begin{tabular}{ll}
+        \toprule
+        feature of $s'$ & value \\
+        \midrule
+        bias & 1 \\
+        dirt left & dirty cells / 12 \\
+        total route & (route 1 + route 2) / 10 \\
+        longest route & max(route 1, route 2) / 10 \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \item $s'$ from a one-step look-ahead (\texttt{look\_ahead}) $\Rightarrow$ partly model-based
+        \item \texttt{get\_features} plans the routes with the BFS maps
+        \item $\alpha = 0.01$, $\varepsilon = 0.3$, $\gamma = 1$
+        \item 5 times (seeds 0--4) with 20{,}000 episodes each
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vfill
+  \hint{(WAIT, WAIT) is left out of the max}
+\end{frame}
+
+\begin{frame}{Semi-gradient Q-learning}{Learning curves}
+  \centering
+  \includegraphics[width=0.9\textwidth]{curve_16.png}\\
+  \hint{semi-gradient Q-learning, seed 0, 20{,}000 episodes}
+\end{frame}
+
+\begin{frame}{Semi-gradient Q-learning}{Each learned policy is used greedily}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \centering
+      \textbf{Mean over 5 seeds}\\[2mm]
+      \begin{tabular}{lcc}
+        \toprule
+        & semi-gradient & baseline \\
+        \midrule
+        success & 4095.0 & 4095.0 \\
+        steps & \textbf{31.9} & 46.0 \\
+        moves & \textbf{54.2} & 92.0 \\
+        collisions & 0.0 & 0.0 \\
+        cost & \textbf{86.1} & 138.0 \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \centering
+      \textbf{Compare with the baseline}\\[2mm]
+      \begin{tabular}{lc}
+        \toprule
+        faster & 3909--3942 \\
+        slower & 16--36 \\
+        fewer moves & all 4095 \\
+        lower cost & all 4095 \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+  \vspace{5mm}
+  \centering
+  seed 0 $\mathbf w = [-4.86\ \ 104.4\ \ -10.54\ \ -4.93]$\\
+  \hint{bias, dirt left, total route, longest route}
+\end{frame}
+
+\begin{frame}{Semi-gradient Q-learning}{Paths}
+  \begin{columns}[c]
+    \begin{column}{0.4\textwidth}
+      \includegraphics[width=\linewidth]{paths_16.png}
+    \end{column}
+    \begin{column}{0.56\textwidth}
+      \begin{itemize}
+        \item Linear Q-learning gives each robot \textbf{its own part} of the apartment
+        \item with dirt in rooms B and D robot 1 cleans room D and robot 2 room B
+      \end{itemize}
+      \vspace{3mm}
+      \centering
+      \begin{tabular}{lcc}
+        \toprule
+        & rooms B and D & all dirt \\
+        \midrule
+        Q-learning & 36 / 62 & 43 / 79 \\
+        baseline & 47 / 94 & 52 / 104 \\
+        \bottomrule
+      \end{tabular}\\[1mm]
+      \hint{steps / moves, greedy policy of seed 0}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Semi-gradient Q-learning}{Learned greedy policy}
+  \centering
+  \includegraphics[width=0.9\textwidth]{value_map_16.png}\\
+  \hint{robot 2 at its dock $(15, 1)$, one dirt left, q-function of seed 0}
+\end{frame}
+
+\section{Conclusion}
+
+\begin{frame}{Conclusion}{Tabular vs.\ semi-gradient Q-learning}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \textbf{Tabular Q-learning} learns much slower on the larger apartment (curse of dimensionality)
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Semi-gradient Q-learning} scales to a larger and finer grid, which brings it closer to real-world continuous movement
+    \end{column}
+  \end{columns}
+  \vspace{4mm}
+  \centering
+  \small
+  \begin{tabular}{>{\raggedright\arraybackslash}p{0.18\textwidth}>{\raggedright\arraybackslash}p{0.36\textwidth}>{\raggedright\arraybackslash}p{0.36\textwidth}}
+    \toprule
+    & tabular Q-learning & semi-gradient Q-learning \\
+    \midrule
+    $S'$ & observed after acting, one action only & predicted for all 25 actions before acting \\
+    step rule (\texttt{look\_ahead}) & not needed & needed to compute the features of $s'$ \\
+    model & model-free & partly model-based (afterstate features) \\
+    gain & no model, learns from experience only (actually goes to $S'$ and observes) & generalizes to unseen states with 4 weights \\
+    cost & many episodes, rare states learn poorly & needs the step rule and hand-made features (BFS) \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Conclusion}{Answer to the question}
+  \begin{block}{Question}
+    Does the learned coordination clean \textbf{faster} and with \textbf{fewer robot moves}?
+  \end{block}
+  \begin{block}{Answer}
+    Learned coordination cleans \textbf{faster} and with \textbf{fewer robot moves} on average in both apartments
+  \end{block}
+  \vspace{2mm}
+  \centering
+  \begin{tabular}{lcc}
+    \toprule
+    & tabular 8 by 8 grid & semi-gradient 16 by 16 grid \\
+    \midrule
+    steps (Q-learning / baseline) & 14.9 / 17.6 & 31.9 / 46.0 \\
+    moves (Q-learning / baseline) & 19.9 / 35.2 & 54.2 / 92.0 \\
+    lower cost than baseline & 62 of 63 situations (1 tie) & all 4095 situations \\
+    \bottomrule
+  \end{tabular}\\[1mm]
+  \hint{greedy policy, mean over 5 seeds}
+\end{frame}
+
+\begin{frame}{Thank you}
+  \centering
+  \Large Questions?\\[8mm]
+  \normalsize
+\end{frame}
+
+\end{document}
