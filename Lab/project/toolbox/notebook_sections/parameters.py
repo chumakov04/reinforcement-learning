@@ -10,12 +10,12 @@ from notebook_sections.drawing import moving_average
 
 def train_per_value(env, n_episodes, name, values, seed = 0):
     """
-    Trains one Q-table for every value of one q_learning parameter, all other settings stay the same.
+    Trains one Q-table for every value of one tabular/q_learning parameter.
 
     Args:
         env: CleaningEnv.
         n_episodes: Number of training episodes per value.
-        name: Name of the q_learning argument to vary, "alpha" or "epsilon".
+        name: Name of the tabular/q_learning argument to vary, currently "alpha" is implemented (changes in "epsilon" during testing did not bring significant difference for 8 by 8 grid).
         values: List of values to try, e.g. [0.1, 0.3, 0.5].
         seed: Seed used for every value.
 
@@ -29,7 +29,7 @@ def train_per_value(env, n_episodes, name, values, seed = 0):
     for value in values:
         # same seed for every value, so only the parameter changes
         np.random.seed(seed)
-        # e.g. {"alpha": 0.3} is passed on as q_learning(env, n_episodes, alpha = 0.3)
+        # for example, {"alpha": 0.3} is passed on as q_learning(env, n_episodes, alpha = 0.3)
         setting = {name: value}
         Q, episode_lengths, episode_rewards = q_learning(env, n_episodes, **setting)
         Qs.append(Q)
@@ -46,11 +46,11 @@ def parameter_table(env, name, values, Qs):
         env: CleaningEnv.
         name: Name of the varied parameter, used as the index name.
         values: List of the parameter values, in the same order as Qs.
-        Qs: List of Q-tables from train_per_value().
+        Qs: List of Q-tables from notebook_sections/train_per_value().
 
     Returns:
         A tuple (results, table).
-        results is a list with one results array from evaluate() per value.
+        results is a list with one results array from tabular/evaluate() per value.
         table is a DataFrame with one summary row per value.
     """
     results, table = evaluate_seeds(env, Qs)
@@ -65,9 +65,9 @@ def plot_parameter_curves(name, values, lengths_list):
     Draws the training episode length (moving average) of every parameter value in one plot.
 
     Args:
-        name: Name of the varied parameter, used in the legend and title, e.g. "α".
+        name: Name of the varied parameter, used in the legend and title, currently learning rate "a".
         values: List of the parameter values.
-        lengths_list: List of episode lengths from train_per_value().
+        lengths_list: List of episode lengths from notebook_sections/train_per_value().
     """
     fig, ax = plt.subplots(figsize = (8, 4))
     for i in range(len(values)):

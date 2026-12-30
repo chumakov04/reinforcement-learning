@@ -1,6 +1,6 @@
 """
 Larger apartment for the semi-gradient Q-learning section with 16 by 16 grid, 4 rooms, 12 dirt cells.
-Only the layout is new, step(), reset() and render() are inherited from CleaningEnv in environment_8.py.
+Only the layout is new, step(), reset() and render() are INHERITED from CleaningEnv in tabular/environment_8.py.
 """
 import numpy as np
 from tabular.environment_8 import MOVES, CleaningEnv, create_dirt_situations
@@ -8,11 +8,11 @@ from tabular.environment_8 import MOVES, CleaningEnv, create_dirt_situations
 # layout
 # 16x16 grid, cell = (row, col), row 0 is the top
 SHAPE = (16, 16)
-# inner walls in column 7 and row 7 split the apartment into 4 rooms:
+# inner walls in column 7 and row 7 split the apartment into 4 rooms
 # room A top left, room B top right, room C bottom left, room D bottom right
 WALL_COLUMN = 7
 WALL_ROW = 7
-# one door between each pair of neighbouring rooms: A-B, A-C, B-D, C-D
+# one door between each pair of neighbouring rooms A - B, A - C, B - D, C - D
 DOORS = ((3, 7), (7, 3), (7, 11), (11, 7))
 # fixed dock of robot 1 and robot 2 in room C
 START = ((15, 0), (15, 1))
@@ -62,7 +62,7 @@ def add_furniture(walls):
 
 def get_free_cells(walls):
     """
-    Lists all cells where dirt may lie, s.t. no wall, no furniture, no robot start, no door.
+    Lists all cells where dirt may lie -> no wall, no furniture, no robot start, no door.
 
     Args:
         walls: Boolean array of SHAPE, True where a wall is.
@@ -82,10 +82,10 @@ def get_free_cells(walls):
 
 def split_rooms(free_cells):
     """
-    Splits the free cells into the 4 rooms, s.t. A top left, B top right, C bottom left, D bottom right.
+    Splits the free cells into the 4 rooms -> A top left, B top right, C bottom left, D bottom right.
 
     Args:
-        free_cells: List of (row, col) cells from get_free_cells().
+        free_cells: List of (row, col) cells from semi_gradient/get_free_cells().
 
     Returns:
         A tuple (room_a, room_b, room_c, room_d) of four cell lists.

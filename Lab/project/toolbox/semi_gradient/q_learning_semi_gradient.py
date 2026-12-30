@@ -2,7 +2,7 @@
 Q-learning with linear function approximation (semi-gradient Q-learning).
 The agent learns 4 weights instead of a Q-table.
 q(s, a) = r(s, a) + gamma * w . x(s') with gamma = 1, where s' is the state right after action a.
-look_ahead plays one joint action with the known rules of the environment (a model, so this is not model-free),
+look_ahead plays one joint action with the known rules of the environment (model => not model-free),
 get_features describes the state after it with 4 numbers x(s') = [bias, dirt left, total route, longest route].
 """
 import sys
@@ -11,7 +11,7 @@ from tabular.environment_8 import MOVES, WAIT, move_robots, clean_dirt, calculat
 
 FEATURE_NAMES = ("bias", "dirt left", "total route", "longest route")
 
-# route lengths are divided by 10, so one update alpha * x^T x stays below about 1 (eq 9.19 p.223)
+# route lengths are divided by 10, so one update alpha * x^T x stays below about 1 (CHECK eq 9.19 p.223 Sutton and Barto book)
 # without it x^T x is in the thousands and the weights explode
 ROUTE_SCALE = 10
 
@@ -25,7 +25,7 @@ def make_dirt_distances(dirt_cells, distance_maps):
 
     Args:
         dirt_cells: Tuple of the dirt cells (row, col), e.g. env.dirt_cells.
-        distance_maps: List of BFS distance maps from make_distance_maps().
+        distance_maps: List of BFS distance maps from tabular/make_distance_maps().
 
     Returns:
         dirt_distances: dirt_distances[i][j] is the BFS distance from dirt cell i to dirt cell j.
@@ -42,12 +42,12 @@ def make_dirt_distances(dirt_cells, distance_maps):
 
 def plan_team_routes(robot_distances, dirty, dirt_distances):
     """
-    Plans the routes of both robots together: the next dirt cell always goes to the robot that can be there first.
+    Plans the routes of both robots together, s.t. next dirt cell always goes to the robot that can be there first.
 
     Args:
         robot_distances: List of two dictionaries (robot 1, robot 2), dirt index -> BFS distance from the robot.
         dirty: List of the dirt indices that are still dirty.
-        dirt_distances: Distances between dirt cells from make_dirt_distances().
+        dirt_distances: Distances between dirt cells from semi_gradient/make_dirt_distances().
 
     Returns:
         routes: List [route1, route2] with the route length (in cells) of robot 1 and robot 2.
@@ -83,8 +83,8 @@ def get_features(state, distance_maps, dirt_distances):
 
     Args:
         state: Tuple (pos1, pos2, dirt).
-        distance_maps: List of BFS distance maps from make_distance_maps().
-        dirt_distances: Distances between dirt cells from make_dirt_distances().
+        distance_maps: List of BFS distance maps from tabular/make_distance_maps().
+        dirt_distances: Distances between dirt cells from semi_gradient/make_dirt_distances().
 
     Returns:
         features: Array [1, dirt left / 12, (route1 + route2) / 10, max(route1, route2) / 10].
@@ -100,7 +100,7 @@ def get_features(state, distance_maps, dirt_distances):
             distances1[i] = distance_maps[i][pos1]
             distances2[i] = distance_maps[i][pos2]
 
-    # terminal state: nothing left to clean
+    # terminal state is NOTHING left to clean
     if len(dirty) == 0:
         return np.zeros(len(FEATURE_NAMES))
 
@@ -124,7 +124,7 @@ def look_ahead(env, state, action):
         action: Joint action a = 5 * a1 + a2.
 
     Returns:
-        A tuple (reward, next_state), the same as env.step() would give (the environment is deterministic).
+        A tuple (reward, next_state), the same as env.step() would give (environment is DETERMINISTIC).
     """
     pos1, pos2, dirt = state
     a1 = action // len(MOVES)
@@ -149,8 +149,8 @@ def get_action_features(env, state, distance_maps, dirt_distances):
     Args:
         env: CleaningEnv.
         state: Tuple (pos1, pos2, dirt).
-        distance_maps: List of BFS distance maps from make_distance_maps().
-        dirt_distances: Distances between dirt cells from make_dirt_distances().
+        distance_maps: List of BFS distance maps from tabular/make_distance_maps().
+        dirt_distances: Distances between dirt cells from semi_gradient/make_dirt_distances().
 
     Returns:
         A tuple (rewards, features).
@@ -180,8 +180,8 @@ def without_wait_wait(q_values):
     Returns:
         allowed: Copy of q_values with -inf for (WAIT, WAIT).
     """
-    # (WAIT, WAIT) costs a time step and keeps the state, q*(s, WAIT_WAIT) = -1 + v*(s) < v*(s),
-    # so it is never optimal while dirt is left (Sutton & Barto eq 3.20)
+    # (WAIT, WAIT) costs a time step and keeps the state, q*(s, WAIT_WAIT) = -1 + v*(s) < v*(s)
+    # NEVER optimal while dirt is left
     allowed = q_values.copy()
     allowed[WAIT_WAIT] = -np.inf
     return allowed
@@ -213,7 +213,7 @@ def linear_q_learning(env, distance_maps, num_episodes, alpha = 0.01, epsilon = 
 
     Args:
         env: CleaningEnv.
-        distance_maps: List of BFS distance maps from make_distance_maps().
+        distance_maps: List of BFS distance maps from tabular/make_distance_maps().
         num_episodes: Number of training episodes.
         alpha: Step size of the weight update.
         epsilon: Exploration rate.
@@ -278,8 +278,8 @@ def make_q_function(env, w, distance_maps):
 
     Args:
         env: CleaningEnv.
-        w: Weights from linear_q_learning().
-        distance_maps: List of BFS distance maps from make_distance_maps().
+        w: Weights from semi_gradient/linear_q_learning().
+        distance_maps: List of BFS distance maps from tabular/make_distance_maps().
 
     Returns:
         q_function: Function that maps state -> array of 25 q-values.

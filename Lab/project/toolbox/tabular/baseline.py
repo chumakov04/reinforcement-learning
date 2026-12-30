@@ -26,14 +26,16 @@ def bfs_distances(walls, target):
     # every cell starts as not reached yet
     distances = np.full(walls.shape, np.inf)
     distances[target] = 0
-    # cells whose neighbours still have to be checked, first in first out
+    # cells whose neighbours still have to be checked
+    # first IN first OUT
     queue = deque([target])
     while queue:
         cell = queue.popleft()
         for action in DIRECTIONS:
-            # reuse move_robot from environment_8.py, bump = wall or outer border
+            # reuse move_robot from tabular/environment_8.py
+            # bump = wall or outer border
             next_cell, bump = move_robot(walls, cell, action)
-            # BFS reaches every cell first on a shortest path, so set its distance only once
+            # BFS reaches every cell first on a shortest path -> set its distance only ONCE
             if not bump and distances[next_cell] == np.inf:
                 distances[next_cell] = distances[cell] + 1
                 queue.append(next_cell)
@@ -42,7 +44,7 @@ def bfs_distances(walls, target):
 
 def make_distance_maps(walls, dirt_cells):
     """
-    Calculates one BFS distance map per dirt cell, done once before the episodes start.
+    Calculates one BFS distance map per dirt cell, done ONCE before the episodes start.
 
     Args:
         walls: Boolean array of SHAPE, True where a wall is.
@@ -72,7 +74,8 @@ def find_nearest_dirt(pos, dirt, distance_maps):
     nearest = None
     nearest_distance = np.inf
     for i in range(len(dirt)):
-        # only remaining dirt counts, strict < keeps the smaller index on a tie
+        # only remaining dirt counts
+        # strict < keeps the smaller index on a TIE
         if dirt[i] == 1 and distance_maps[i][pos] < nearest_distance:
             nearest = i
             nearest_distance = distance_maps[i][pos]
@@ -134,7 +137,8 @@ def baseline_action(walls, state, distance_maps):
     pos1, pos2, dirt = state
     a1 = nearest_dirt_action(walls, pos1, dirt, distance_maps)
     a2 = nearest_dirt_action(walls, pos2, dirt, distance_maps)
-    # joint action a = 5 * a1 + a2, env.step() splits it back with // and %
+    # joint action a = 5 * a1 + a2
+    # env.step() splits it back with // and %
     action = len(MOVES) * a1 + a2
     return action
 
@@ -145,7 +149,7 @@ def make_baseline_policy(walls, distance_maps):
 
     Args:
         walls: Boolean array, True on walls and furniture.
-        distance_maps: List of BFS distance maps from make_distance_maps().
+        distance_maps: List of BFS distance maps from tabular/make_distance_maps().
 
     Returns:
         policy: Function that maps state -> joint action.

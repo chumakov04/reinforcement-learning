@@ -1,6 +1,6 @@
 """
 Helpers for the Baseline section
-plot_distance_map draws one BFS distance map from make_distance_maps() in baseline.py.
+plot_distance_map draws one BFS distance map from tabular/make_distance_maps() in baseline.py.
 """
 import numpy as np
 from matplotlib.patches import Rectangle
@@ -13,7 +13,7 @@ def plot_distance_map(ax, env, distances, target, title):
     Args:
         ax: Matplotlib axis to draw on.
         env: CleaningEnv, gives walls.
-        distances: BFS distance map from make_distance_maps(), np.inf on walls.
+        distances: BFS distance map from tabular/make_distance_maps(), np.inf on walls.
         target: Dirt cell (row, col) the distances belong to.
         title: Title of the plot.
     """

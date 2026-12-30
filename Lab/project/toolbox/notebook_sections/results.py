@@ -18,6 +18,7 @@ ACTION_NAMES = ("UP", "RIGHT", "DOWN", "LEFT", "WAIT")
 def plot_episode_stats(episode_lengths, episode_rewards):
     """
     Plotting the statistics of the training process.
+
     Args:
         episode_lengths is an array holding the lengths of each episode (how many steps have been taken)
         episode_rewards is an array holding the achieved reward of each episode
@@ -33,8 +34,8 @@ def summary_table(q_table, base_res):
     Puts the mean and spread of Q-learning over the seeds next to the baseline.
 
     Args:
-        q_table: DataFrame from evaluate_seeds(), one row per seed.
-        base_res: Results array of the baseline from evaluate().
+        q_table: DataFrame from tabular/evaluate_seeds(), one row per seed.
+        base_res: Results array of the baseline from tabular/evaluate().
 
     Returns:
         summary: DataFrame with the columns Q-mean, Q-std and baseline.
@@ -52,15 +53,15 @@ def compare_situations(q_results, base_res):
     Counts for every seed in how many dirt situations Q-learning beats the baseline.
 
     Args:
-        q_results: List of results arrays from evaluate_seeds().
-        base_res: Results array of the baseline from evaluate().
+        q_results: List of results arrays from tabular/evaluate_seeds() or semi_gradient/evaluate_linear_seeds().
+        base_res: Results array of the baseline from tabular/evaluate().
 
     Returns:
         table: DataFrame with one row per seed.
     """
     rows = []
     for res in q_results:
-        # columns of res: 0 success, 1 steps, 2 moves, 3 collisions
+        # columns of results 0 success, 1 steps, 2 moves, 3 collisions
         # negative difference = Q-learning needs less than the baseline
         d_steps = res[:, 1] - base_res[:, 1]
         d_moves = res[:, 2] - base_res[:, 2]
@@ -82,7 +83,7 @@ def get_robot_path(states, robot, shift):
     Collects the cells of one robot over the whole episode.
 
     Args:
-        states: List of states (pos1, pos2, dirt) from rollout().
+        states: List of states (pos1, pos2, dirt) from tabular/rollout().
         robot: 0 for robot 1, 1 for robot 2.
         shift: Small offset added to every cell, so overlapping paths stay visible.
 
@@ -103,7 +104,7 @@ def draw_robot_path(ax, path, color, label):
 
     Args:
         ax: Matplotlib axis to draw on.
-        path: Array of (row, col) cells from get_robot_path().
+        path: Array of (row, col) cells from notebook_sections/get_robot_path().
         color: Colour of this robot.
         label: Legend label, e.g. "robot 1".
     """
@@ -120,9 +121,9 @@ def plot_paths(ax, env, states, moves, collisions, title):
     Args:
         ax: Matplotlib axis to draw on.
         env: CleaningEnv, gives walls and dirt_cells.
-        states: List of states from rollout().
-        moves: Total robot moves from rollout().
-        collisions: Number of collisions from rollout().
+        states: List of states from tabular/rollout().
+        moves: Total robot moves from tabular/rollout().
+        collisions: Number of collisions from tabular/rollout().
         title: Name of the policy, e.g. "Q-learning" or "baseline".
     """
     # walls in grey, vmax = 1.5 keeps them mid grey instead of black
@@ -178,7 +179,8 @@ def make_q_dataframe(Q):
     values = []
     for state in states:
         values.append(Q[state])
-    # column names in the order a = 5 * a1 + a2, e.g. "WAIT,UP" for a = 20
+    # column names in the order a = 5 * a1 + a2
+    # e.g. "WAIT,UP" for a = 20
     columns = []
     for a1 in range(len(ACTION_NAMES)):
         for a2 in range(len(ACTION_NAMES)):
@@ -200,18 +202,21 @@ def plot_joint_q(ax, Q, state, title):
         state: Tuple (pos1, pos2, dirt).
         title: Title of the plot.
     """
-    # a = 5 * a1 + a2, so the 25 values fill a 5 x 5 table with row a1 and column a2
+    # a = 5 * a1 + a2
+    # 25 values fill a 5 by 5 table with row a1 and column a2
     table = Q[state].reshape(len(MOVES), len(MOVES))
     ax.imshow(table, cmap = "viridis")
-    # write every Q-value into its cell, x = column = a2, y = row = a1
+    # write every Q-value into its cell
+    # x = column = a2, y = row = a1
     for a1 in range(len(MOVES)):
         for a2 in range(len(MOVES)):
             ax.text(a2, a1, f"{table[a1, a2]:.1f}", ha = "center", va = "center", color = "white", fontsize = 8)
-    # greedy joint action pi(s) = argmax_a Q(s, a), split like env.step()
+    # greedy joint action pi(s) = argmax_a Q(s, a)
+    # (CHECK env.step())
     best = np.argmax(Q[state])
     best_a1 = best // len(MOVES)
     best_a2 = best % len(MOVES)
-    # red frame around that cell, a cell reaches from -0.5 to +0.5 around its centre
+    # red frame around that cell
     ax.add_patch(Rectangle((best_a2 - 0.5, best_a1 - 0.5), 1, 1, fill = False, edgecolor = "red", linewidth = 2.5))
     ax.set_xticks(range(len(MOVES)), ACTION_NAMES)
     ax.set_yticks(range(len(MOVES)), ACTION_NAMES)
@@ -231,7 +236,7 @@ def plot_start_q(env, Q, situations):
     """
     fig, axes = plt.subplots(1, len(situations), figsize = (5.5 * len(situations), 5), squeeze = False)
     for i in range(len(situations)):
-        # start state: both robots at the dock
+        # start state -> both robots at the dock
         state = env.reset(dirt = situations[i])
         plot_joint_q(axes[0, i], Q, state, f"start, dirt {situations[i]}")
     plt.tight_layout()

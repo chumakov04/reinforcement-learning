@@ -1,7 +1,7 @@
 """
 Helpers for the learned greedy policy subsection of semi-gradient Q-learning
-Same value map as notebook_sections/policy.py.
-Robot 2 and the dirt stay fixed and robot 1 is placed on every cell.
+Follows SAME logic of value map as notebook_sections/policy.py.
+Robot 2 and the dirt stay fixed and robot 1 is placed on EVERY cell.
 The linear q-function gives a value to every state, so the values are calculated and not read from a Q-table.
 """
 import numpy as np
@@ -17,7 +17,7 @@ def is_possible_cell(env, cell, other_pos, dirt):
     Checks if robot 1 can stand on a cell while robot 2 and the dirt are fixed.
 
     Args:
-        env: GradCleaningEnv, gives walls and dirt_cells.
+        env: GradCleaningEnv that gives walls and dirt_cells.
         cell: Cell (row, col) of robot 1.
         other_pos: Fixed cell (row, col) of robot 2.
         dirt: Fixed tuple of 0/1 dirt flags.
@@ -41,7 +41,7 @@ def get_linear_tables(env, q_function, other_pos, dirt):
 
     Args:
         env: GradCleaningEnv.
-        q_function: Function that maps state -> array of 25 q-values, from make_q_function().
+        q_function: Function that maps state to array of 25 q-values, from semi_gradient/make_q_function().
         other_pos: Fixed cell (row, col) of robot 2.
         dirt: Fixed tuple of 0/1 dirt flags.
 
@@ -60,18 +60,19 @@ def get_linear_tables(env, q_function, other_pos, dirt):
                 q_values = without_wait_wait(q_function(((row, col), other_pos, dirt)))
                 # v(s) = max_a q(s, a)
                 value_table[row, col] = np.max(q_values)
-                # greedy joint action pi(s) = argmax_a q(s, a), robot 1's part a1 = a // 5 like env.step()
+                # greedy joint action pi(s) = argmax_a q(s, a)
+                # robot 1's part a1 = a // 5 (CHECK env.step())
                 policy_table[row, col] = np.argmax(q_values) // len(MOVES)
     return value_table, policy_table
 
 
 def plot_linear_policy(env, q_function, other_pos, situations):
     """
-    Draws one value map per dirt situation side by side, like plot_policy() for the Q-table.
+    Draws one value map per dirt situation side by side, SAME AS notebook_sections/plot_policy() for the Q-table.
 
     Args:
         env: GradCleaningEnv.
-        q_function: Function that maps state -> array of 25 q-values, from make_q_function().
+        q_function: Function that maps state to array of 25 q-values, from semi_gradient/make_q_function().
         other_pos: Fixed cell (row, col) of robot 2, e.g. env.start[1].
         situations: List of dirt situations, e.g. [(1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)].
     """

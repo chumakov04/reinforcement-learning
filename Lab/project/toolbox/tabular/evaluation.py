@@ -84,7 +84,7 @@ def calculate_cost(res):
     Cost of every episode, the part of the return that Q-learning minimises.
 
     Args:
-        res: Results array from evaluate().
+        res: Results array from tabular/evaluate().
 
     Returns:
         cost: Array with one cost per dirt situation.
@@ -100,7 +100,7 @@ def summarize(res):
     Totals and means over all dirt situations.
 
     Args:
-        res: Results array from evaluate().
+        res: Results array from tabular/evaluate().
 
     Returns:
         summary: Dictionary with successes, mean steps, mean moves and collisions.
@@ -126,7 +126,7 @@ def evaluate_seeds(env, Qs):
 
     Returns:
         A tuple (results, table).
-        results is a list with one results array from evaluate() per seed.
+        results is a list with one results array from tabular/evaluate() per seed.
         table is a DataFrame with one summary row per seed.
     """
     results = []

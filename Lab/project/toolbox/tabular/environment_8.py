@@ -86,7 +86,7 @@ def split_rooms(free_cells):
     Splits the free cells into room A (left of the wall) and room B (right of the wall).
 
     Args:
-        free_cells: List of (row, col) cells from get_free_cells().
+        free_cells: List of (row, col) cells from tabular/get_free_cells().
 
     Returns:
         A tuple (room_a, room_b) of two cell lists.
@@ -376,6 +376,6 @@ class CleaningEnv:
 
     def render(self):
         """
-        Prints the current state, uses the print_grid() helper function.
+        Prints the current state, uses the tabular/print_grid() helper function.
         """
         print_grid(self.walls, self.dirt_cells, self.state, self.furniture)

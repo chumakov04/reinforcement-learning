@@ -9,17 +9,20 @@ from tabular.environment_8 import MOVES
 
 
 def record_episode(env, choose_action, dirt):
-    """´
-    Plays one episode like rollout(), but also keeps the action of each robot in every step.
+    """
+    Plays one episode like tabular/rollout(), but also KEEPS the action of each robot in every step.
 
     Args:
         env: CleaningEnv.
-        choose_action: Function that maps state -> joint action (greedy Q or baseline).
+        choose_action: Function that maps state to joint action (greedy Q or baseline).
         dirt: Dirt situation to start from, e.g. (1, 1, 1, 1, 1, 1).
 
     Returns:
-        episode: Dictionary with "states" (start state included), "actions" (one (a1, a2) pair per step),
-            "collisions" (0 or 1 per step) and "success".
+        episode: Dictionary with
+            "states" (start state included),
+            "actions" (one (a1, a2) pair per step),
+            "collisions" (0 or 1 per step) and
+            "success".
     """
     state = env.reset(dirt = dirt)
     states = [state]
@@ -30,11 +33,11 @@ def record_episode(env, choose_action, dirt):
         action = choose_action(state)
         state, _, done, info = env.step(action)
         states.append(state)
-        # split the joint action like env.step(), s.t. a = 5 * a1 + a2
+        # split the joint action (CHECK env.step())
+        # a = 5 * a1 + a2
         a1 = int(action) // len(MOVES)
         a2 = int(action) % len(MOVES)
         actions.append((a1, a2))
-        # 1 if the robots collided in this step, for the cost on the replay page
         collisions.append(int(info["collision"]))
     episode = {
         "states": states,
@@ -53,7 +56,7 @@ def save_replay(env, q_policy, base_policy, situations, folder, name):
         env: CleaningEnv, gives walls and dirt_cells.
         q_policy: Greedy Q-learning policy, state -> joint action.
         base_policy: Baseline policy, state -> joint action.
-        situations: List of dirt situations to record (env.dirt_situations).
+        situations: List of dirt situations to record (CHECK env.dirt_situations).
         folder: Folder of replay.html, the data is saved there.
         name: "tabular" or "gradient", gives the file replay_data_<name>.js and the variable REPLAY_<NAME> in it.
 
@@ -74,8 +77,6 @@ def save_replay(env, q_policy, base_policy, situations, folder, name):
     }
     # the folder is made on the first run, after that the file is overwritten on every run
     os.makedirs(folder, exist_ok = True)
-    # a .js file and not a .json file: a page opened by double click may load a script,
-    # but the browser blocks it from reading a .json file next to it
     filename = os.path.join(folder, "replay_data_" + name + ".js")
     with open(filename, "w") as f:
         # e.g. const REPLAY_TABULAR = {...};, one variable per apartment, so replay.html can load both files

@@ -1,7 +1,7 @@
 """
 Evaluation of semi-gradient Q-learning (no learning)
 make_linear_policy turns learned weights into a greedy policy, evaluate_linear_seeds evaluates every seed.
-rollout, evaluate and summarize are reused from evaluation.py.
+rollout, evaluate and summarize are reused from tabular/evaluation.py.
 """
 import numpy as np
 import pandas as pd
@@ -15,8 +15,8 @@ def make_linear_policy(env, w, distance_maps):
 
     Args:
         env: GradCleaningEnv.
-        w: Weights from linear_q_learning().
-        distance_maps: List of BFS distance maps from make_distance_maps().
+        w: Weights from semi_gradient/linear_q_learning().
+        distance_maps: List of BFS distance maps from tabular/make_distance_maps().
 
     Returns:
         policy: Function that maps state -> greedy joint action.
@@ -36,11 +36,11 @@ def evaluate_linear_seeds(env, ws, distance_maps):
     Args:
         env: GradCleaningEnv.
         ws: List of learned weights, one per seed.
-        distance_maps: List of BFS distance maps from make_distance_maps().
+        distance_maps: List of BFS distance maps from tabular/make_distance_maps().
 
     Returns:
         A tuple (results, table).
-        results is a list with one results array from evaluate() per seed.
+        results is a list with one results array from tabular/evaluate() per seed.
         table is a DataFrame with one summary row per seed.
     """
     results = []
